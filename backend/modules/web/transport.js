@@ -61,7 +61,15 @@ async function resolveHost(url, signal) {
   }
 }
 
-const LIMIT = 6_000_000;
+const LIMIT = 10_000_000;
+function userAgentFor(url) {
+  const host = url.hostname.toLowerCase();
+  if (host.endsWith("sec.gov")) return "ContextLens admin@contextlens.dev";
+  if (/(wikipedia|wikisource|wikimedia)\.org$/.test(host)) {
+    return "ContextLens/1.0 (https://github.com/shreshta-27/contextlens; admin@contextlens.dev)";
+  }
+  return "ContextLens/1.0 (public document reader)";
+}
 async function download(url, signal, { jar, post, resource }) {
   const record = await resolveHost(url, signal);
   const cookie = jar?.getCookieStringSync(url.href);
@@ -87,9 +95,9 @@ async function download(url, signal, { jar, post, resource }) {
                 origin: url.origin,
               }
             : {}),
-          "user-agent": "ContextLens/0.2 (public document reader)",
+          "user-agent": userAgentFor(url),
           accept:
-            "text/html, application/json, text/plain, application/xhtml+xml",
+            "text/html, application/json, text/plain, text/csv, application/xml, text/xml, application/xhtml+xml",
           "accept-encoding": "identity",
         },
       },
@@ -139,10 +147,13 @@ async function download(url, signal, { jar, post, resource }) {
         "application/xhtml+xml",
         "text/plain",
         "application/json",
+        "text/csv",
+        "text/xml",
+        "application/xml",
       ].includes(type)
     )
       throw new RetrievalError(
-        "This reader supports HTML and plain text. Search endpoints can also return JSON.",
+        "This reader supports HTML, CSV, and plain text. Search endpoints can also return JSON.",
         "unsupported",
       );
     const chunks = [];

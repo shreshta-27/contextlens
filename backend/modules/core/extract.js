@@ -9,22 +9,25 @@ export const countTokens = (text) => encoder.encode(text || "", [], []).length;
 const clean = (text) => (text || "").replace(/\s+/g, " ").trim();
 
 const STOP = new Set(
-  "a an and are at by can do does for from how i in is it many my of on per the to what when which with was were who where why will would could should has have had this that these those be been being".split(
+  "a an and are at by can do does for from how i in is it many my of on per the to what when which with was were who where why will would could should has have had this that these those be been being use using give answer".split(
     " ",
   ),
 );
 
-export function terms(text) {
+export function rawTerms(text) {
   return (
     (text || "")
       .toLowerCase()
       .match(/[\p{L}\p{N}]+/gu)
-      ?.filter((w) => !STOP.has(w))
-      .map((w) => w.replace(/(?<=\w{3})s$/, "")) ?? []
+      ?.filter((w) => !STOP.has(w)) ?? []
   );
 }
 
-function splitLongText(text, maxLen = 5000) {
+export function terms(text) {
+  return rawTerms(text).map((w) => w.replace(/(?<=\w{3})s$/, ""));
+}
+
+function splitLongText(text, maxLen = 1600) {
   if (text.length <= maxLen) return [text];
   const parts = [];
   let start = 0;
@@ -32,11 +35,16 @@ function splitLongText(text, maxLen = 5000) {
     let end = Math.min(start + maxLen, text.length);
     if (end < text.length) {
       const nl = text.lastIndexOf("\n", end);
-      if (nl > start + Math.floor(maxLen * 0.5)) {
+      if (nl > start + Math.floor(maxLen * 0.45)) {
         end = nl + 1;
       } else {
-        const sp = text.lastIndexOf(" ", end);
-        if (sp > start + Math.floor(maxLen * 0.5)) end = sp + 1;
+        const sentence = text.lastIndexOf(". ", end);
+        if (sentence > start + Math.floor(maxLen * 0.45)) {
+          end = sentence + 2;
+        } else {
+          const sp = text.lastIndexOf(" ", end);
+          if (sp > start + Math.floor(maxLen * 0.45)) end = sp + 1;
+        }
       }
     }
     const chunk = text.slice(start, end).trim();
@@ -44,58 +52,6 @@ function splitLongText(text, maxLen = 5000) {
     start = end;
   }
   return parts;
-}
-
-function extractChartSlices($, add, headingRef) {
-  // Capture embedded JSON chart data (e.g. script[type="application/json"]) safely before scripts are stripped.
-  $('script[type="application/json"], script[data-chart], script[data-series]').each((_, el) => {
-    const raw = $(el).html()?.trim() || "";
-    if (!raw || raw.length > 12000) return;
-    if (!/\b(series|datasets?|labels|chart|values|dataPoints)\b/i.test(raw)) return;
-    try {
-      const parsed = JSON.parse(raw);
-      const summary = formatChartJson(parsed);
-      if (summary) {
-        const title = clean(parsed.title || parsed.caption || headingRef()).slice(0, 140) || "Embedded chart data";
-        add("chart", title, summary);
-      }
-    } catch {
-      /* ignore invalid JSON */
-    }
-  });
-
-  // Capture SVG / canvas / figure charts that carry accessible labels or captions.
-  $("figure, svg, canvas").each((_, el) => {
-    const node = $(el);
-    if (el.name === "svg" && node.parents("figure").length) return;
-    if (el.name === "canvas" && node.parents("figure").length) return;
-    if (node.is("figure") && !node.find("svg,canvas,img[alt]").length) return;
-
-    const caption = clean(node.find("figcaption").first().text());
-    const aria = clean(node.attr("aria-label") || node.find("[aria-label]").first().attr("aria-label"));
-    const svgTitle = clean(node.find("title").first().text());
-    const svgDesc = clean(node.find("desc").first().text());
-    const dataLabels = node
-      .find("text")
-      .toArray()
-      .map((t) => clean($(t).text()))
-      .filter(Boolean);
-    const dataAttr = node.attr("data-chart") || node.attr("data-values") || node.attr("data-series") || "";
-
-    const parts = [svgTitle, aria, caption, svgDesc].filter(Boolean);
-    if (dataLabels.length >= 2) {
-      parts.push("Labels: " + dataLabels.slice(0, 40).join(" | "));
-    }
-    if (dataAttr && dataAttr.length <= 2000) {
-      parts.push("Data: " + clean(dataAttr));
-    }
-
-    const content = [...new Set(parts)].join("\n");
-    if (content && (node.is("figure") || dataLabels.length >= 2 || svgDesc || dataAttr || (aria && aria.length > 15))) {
-      const title = (svgTitle || caption || aria || headingRef() || "Chart").slice(0, 140);
-      add("chart", title, content);
-    }
-  });
 }
 
 function formatChartJson(obj) {
@@ -118,7 +74,57 @@ function formatChartJson(obj) {
       }
     }
   }
-  return lines.join("\n").slice(0, 5000);
+  return lines.join("\n").slice(0, 2000);
+}
+
+function extractChartSlices($, add, headingRef) {
+  $('script[type="application/json"], script[data-chart], script[data-series]').each((_, el) => {
+    const raw = $(el).html()?.trim() || "";
+    if (!raw || raw.length > 12000) return;
+    if (!/\b(series|datasets?|labels|chart|values|dataPoints)\b/i.test(raw)) return;
+    try {
+      const parsed = JSON.parse(raw);
+      const summary = formatChartJson(parsed);
+      if (summary) {
+        const title = clean(parsed.title || parsed.caption || headingRef()).slice(0, 140) || "Embedded chart data";
+        add("chart", title, summary);
+      }
+    } catch {
+      /* ignore invalid JSON */
+    }
+  });
+
+  $("figure, svg, canvas").each((_, el) => {
+    const node = $(el);
+    if (el.name === "svg" && node.parents("figure").length) return;
+    if (el.name === "canvas" && node.parents("figure").length) return;
+    if (node.is("figure") && !node.find("svg,canvas,img[alt]").length) return;
+
+    const caption = clean(node.find("figcaption").first().text());
+    const aria = clean(node.attr("aria-label") || node.find("[aria-label]").first().attr("aria-label"));
+    const svgTitle = clean(node.find("title").first().text());
+    const svgDesc = clean(node.find("desc").first().text());
+    const dataLabels = node
+      .find("text")
+      .toArray()
+      .map((t) => clean($(t).text()))
+      .filter(Boolean);
+    const dataAttr = node.attr("data-chart") || node.attr("data-values") || node.attr("data-series") || "";
+
+    const parts = [svgTitle, aria, caption, svgDesc].filter(Boolean);
+    if (dataLabels.length >= 2) {
+      parts.push("Labels: " + dataLabels.slice(0, 40).join(" | "));
+    }
+    if (dataAttr && dataAttr.length <= 1500) {
+      parts.push("Data: " + clean(dataAttr));
+    }
+
+    const content = [...new Set(parts)].join("\n");
+    if (content && (node.is("figure") || dataLabels.length >= 2 || svgDesc || dataAttr || (aria && aria.length > 15))) {
+      const title = (svgTitle || caption || aria || headingRef() || "Chart").slice(0, 140);
+      add("chart", title, content);
+    }
+  });
 }
 
 function parseTableRows($, tableNode) {
@@ -161,17 +167,14 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
     });
   }
 
-  // Extract chart data BEFORE removing <script> and <svg>.
   extractChartSlices($, add, () => heading);
 
-  // Strip hidden/injected content and detect visible prompt injection (preserving quoted examples).
   const safetyWarnings = stripUnsafeAndDetect($, {
     ignoreScripts: doc.type === "reference" || doc.type === "article" || doc.type === "archive",
   });
   warnings.push(...safetyWarnings);
   $("svg").remove();
 
-  // Promote <details><summary> into headings so collapsed sections remain searchable.
   $("details > summary").each((_, element) => {
     const node = $(element);
     node.replaceWith($("<h4>").text(node.text()));
@@ -202,16 +205,17 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
     }
 
     if (tag === "div") {
-      // Only treat leaf divs that contain no structural block children as paragraphs.
       if (node.children("h1,h2,h3,h4,h5,h6,p,li,pre,dt,dd,table,blockquote,div,ul,ol,section,article,figure").length) {
         return;
       }
       const value = clean(node.text());
       if (value.length < 2) return;
-      if (body.length && body.join(" ").length + value.length > 1100) flush();
-      for (const part of splitLongText(value, 5000)) {
-        if (body.length) flush();
-        body.push(part);
+      if (body.length && body.join(" ").length + value.length > 1150) flush();
+      if (value.length > 2200) {
+        flush();
+        for (const part of splitLongText(value, 1800)) add("section", heading, part);
+      } else {
+        body.push(value);
       }
       return;
     }
@@ -221,13 +225,13 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       if (!value) return;
       if (tag === "pre") {
         flush();
-        for (const part of splitLongText(value, 5000)) add("section", heading, part);
+        for (const part of splitLongText(value, 1800)) add("section", heading, part);
         return;
       }
-      if (body.length && body.join(" ").length + value.length > 1100) flush();
-      if (value.length > 5000) {
+      if (body.length && body.join(" ").length + value.length > 1150) flush();
+      if (value.length > 2200) {
         flush();
-        for (const part of splitLongText(value, 5000)) add("section", heading, part);
+        for (const part of splitLongText(value, 1800)) add("section", heading, part);
       } else {
         body.push(value);
       }
@@ -241,19 +245,19 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       const caption = clean(node.find("caption").first().text()).slice(0, 140) || heading;
       const joined = rows.join("\n");
 
-      // Chunk large tables while repeating the header row(s) on every chunk.
-      if (rows.length <= 45 && joined.length <= 5000) {
+      if (rows.length <= 28 && joined.length <= 2000) {
         add("table", caption, joined);
       } else {
-        const headerRows = node.find("thead tr").length
-          ? rows.slice(0, Math.min(node.find("thead tr").length, 3))
-          : rows.slice(0, 1);
+        const headerCount = node.find("thead tr").length
+          ? Math.min(node.find("thead tr").length, 3)
+          : 1;
+        const headerRows = rows.slice(0, headerCount);
         const dataRows = rows.slice(headerRows.length);
         let chunk = [...headerRows];
         let chunkLen = chunk.join("\n").length;
         let partIdx = 1;
         for (const r of dataRows) {
-          if (chunk.length > headerRows.length && (chunk.length >= 35 || chunkLen + r.length + 1 > 4200)) {
+          if (chunk.length > headerRows.length && (chunk.length >= 24 || chunkLen + r.length + 1 > 1900)) {
             add("table", `${caption} (part ${partIdx++})`, chunk.join("\n"));
             chunk = [...headerRows];
             chunkLen = chunk.join("\n").length;
@@ -341,13 +345,12 @@ export function rankSlices(doc, query) {
         }
       }
       const phraseBonus = phrases.filter((p) => lower.includes(p)).length * 4;
-      const yearBonus = years.filter((y) => lower.includes(y)).length * 1.2;
-      const tableBonus = s.kind === "table" ? (wantsTable ? 1.8 : 0.4) : 0;
+      const yearBonus = years.filter((y) => lower.includes(y)).length * 1.5;
+      const tableBonus = s.kind === "table" ? (wantsTable ? 2.2 : 0.4) : 0;
       const chartBonus = s.kind === "chart" ? 0.6 : 0;
-      // Slightly favor concise slices when relevance ties to boost token savings.
       const densityBonus = bm25 > 0 ? 1 / (1 + Math.log10(Math.max(10, s.tokens))) : 0;
       const score =
-        bm25 + titleHits * 2.4 + bodyHits * 0.6 + phraseBonus + yearBonus + tableBonus + chartBonus + densityBonus;
+        bm25 + titleHits * 2.5 + bodyHits * 0.7 + phraseBonus + yearBonus + tableBonus + chartBonus + densityBonus;
       return { score, s };
     })
     .sort((a, b) => b.score - a.score)

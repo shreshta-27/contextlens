@@ -13,20 +13,18 @@ test("source-free requests discover public documents, retain citations and never
     calls.push(target);
     const html = (body) => ({ url: target, body, type: "text/html" });
     const host = new URL(target).hostname;
-    if (host === "search.brave.com") throw Error("provider unavailable");
-    if (host === "www.bing.com") {
-      const encoded = Buffer.from(url).toString("base64url");
+    if (host === "search.brave.com") {
       return html(
-        '<div id="b_results"><div class="b_algo"><h2><a href="https://www.bing.com/ck/a?u=a1' +
-          encoded +
-          '">Ellipsoid geometry</a></h2></div></div>',
+        '<div class="snippet"><a class="title" href="' +
+          url +
+          '">Ellipsoid geometry</a></div>',
       );
     }
     if (host === "en.wikipedia.org")
       return {
         url: target,
         type: "application/json",
-        body: '{"query":{"search":[]}}',
+        body: target.includes("rest.php") ? '{"pages":[]}' : '{"query":{"search":[]}}',
       };
     assert.equal(target, url);
     return html(

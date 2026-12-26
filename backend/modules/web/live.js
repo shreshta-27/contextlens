@@ -18,13 +18,60 @@ function detectLoginWall($) {
     const style = node.closest("[style]").attr("style") || "";
     return !/display\s*:\s*none|visibility\s*:\s*hidden/i.test(style);
   });
+  if (visiblePasswords.length > 0) return true;
+
+  const heading = compact($("h1,h2").first().text());
+  if (/^(sign in|log in|login|authentication required|members only)\b/i.test(heading)) {
+    return true;
+  }
+  const bodyText = compact($("body").text());
+  if (
+    bodyText.length < 800 &&
+    /\b(sign in|log in)\s+to\s+(continue|view|read|access|see)\b|\b(must be|need to be)\s+logged in\b|\blogin required\b/i.test(
+      bodyText,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function detectSoftNotFound($) {
+  const heading = compact($("h1,h2,title").first().text());
+  const bodyText = compact($("body").text());
   return (
-    visiblePasswords.length > 0 ||
-    /^(sign in|log in|login) (to|for) /i.test(
-      compact($("h1").first().text()) + " ",
-    ) ||
-    /^(sign in|log in) to continue[.!]?$/i.test(compact($("body").text()))
+    bodyText.length < 600 &&
+    (/\b(404|not found)\b/i.test(heading) ||
+      /\b(page|thread|post|topic|document|article)\s+(not found|does not exist|was removed|could not be found)\b/i.test(
+        bodyText,
+      ))
   );
+}
+
+function csvToHtmlTable(csvText, url) {
+  const lines = csvText.split(/\r?\n/).filter((l) => l.trim()).slice(0, 400);
+  const $ = load("<table><thead></thead><tbody></tbody></table>");
+  const parseLine = (line) => {
+    const cells = [];
+    let cur = "", inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') inQ = !inQ;
+      else if (ch === "," && !inQ) {
+        cells.push(cur.trim());
+        cur = "";
+      } else cur += ch;
+    }
+    cells.push(cur.trim());
+    return cells;
+  };
+  lines.forEach((line, idx) => {
+    const row = $("<tr>");
+    const tag = idx === 0 ? "th" : "td";
+    for (const c of parseLine(line)) row.append($(`<${tag}>`).text(c));
+    $(idx === 0 ? "thead" : "tbody").append(row);
+  });
+  return { $, title: new URL(url).pathname.split("/").pop() || "CSV Data" };
 }
 
 function parseDocument(page) {
@@ -36,12 +83,23 @@ function parseDocument(page) {
       "unsupported",
     );
   }
+  if (page.type === "text/csv") {
+    const { $, title } = csvToHtmlTable(page.body, page.url);
+    return extract({ id: page.url, title, date: null, rendered: false }, $, []);
+  }
   const $ = load(page.type === "text/plain" ? "<pre></pre>" : page.body);
   if (page.type === "text/plain") $("pre").text(page.body);
   if (detectLoginWall($)) {
     throw new RetrievalError(
       "Sign-in required. Choose an authorized account or a public page.",
       "login_required",
+    );
+  }
+  if (detectSoftNotFound($)) {
+    throw new RetrievalError(
+      "The requested page or thread was not found.",
+      "not_found",
+      404,
     );
   }
 
@@ -164,19 +222,35 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
     try {
       doc = parseDocument(await read(publicUrl(url).href));
     } catch (error) {
-      if (error.code !== "login_required") throw error;
-      return {
-        id: url,
-        date: null,
-        slices: [],
-        fullTokens: 0,
-        warnings: normalizeWarnings([
-          {
-            code: "login_required",
-            detail: "The requested evidence requires an authorized session.",
-          },
-        ]),
-      };
+      if (error.code === "login_required") {
+        return {
+          id: url,
+          date: null,
+          slices: [],
+          fullTokens: 0,
+          warnings: normalizeWarnings([
+            {
+              code: "login_required",
+              detail: "The requested evidence requires an authorized session.",
+            },
+          ]),
+        };
+      }
+      if (error.code === "not_found") {
+        return {
+          id: url,
+          date: null,
+          slices: [],
+          fullTokens: 0,
+          warnings: normalizeWarnings([
+            {
+              code: "not_found",
+              detail: "The requested page or thread was not found.",
+            },
+          ]),
+        };
+      }
+      throw error;
     }
     return remember({ ...doc, id: url }, options);
   }
@@ -192,9 +266,10 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       const selected = rows.filter(
         (row) =>
           source ||
-          row.matches >= Math.min(4, Math.ceil(words.length * 0.6)) ||
+          row.matches >= Math.min(3, Math.ceil(words.length * 0.45)) ||
           query.startsWith("http") ||
-          row.doc.id.startsWith("https://data.sec.gov/"),
+          row.doc.id.startsWith("https://data.sec.gov/") ||
+          row.doc.id.startsWith("https://www.sec.gov/"),
       );
       if (!selected.length && words.length > 3) {
         for (const row of rows) {
@@ -241,7 +316,6 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       if (!queue.length && !docs.length && discovered?.error) {
         throw discovered.error;
       }
-      const visited = new Set(queue);
       async function visit() {
         while (queue.length && !deadline.aborted) {
           const url = queue.shift();
@@ -260,7 +334,6 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
         }
       }
       await Promise.all(Array.from({ length: 3 }, visit));
-      void visited;
       return ranked(docs);
     }
 
@@ -331,7 +404,6 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       }
       await Promise.all(Array.from({ length: 3 }, worker));
 
-      // Bounded 1-hop same-origin citation traversal to catch amendment/recall/primary links.
       if (fetchedPages.length && !deadline.aborted) {
         const extra = await traverseCitations({
           seedPages: fetchedPages.slice(0, 2),

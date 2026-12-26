@@ -1,33 +1,35 @@
 import { terms } from "../../services/engine.js";
 import { passesFreshness } from "../core/freshness.js";
 import { clampDetail } from "../core/safety.js";
+
 const topics = [
   [
-    /engineering|developer|software|technical|programmer/i,
-    "api documentation limits memory cpu runtime request code sdk example",
+    /engineering|developer|software|technical|programmer|infrastructure|devops/i,
+    "api documentation limits memory cpu runtime request code sdk example architecture isolation container",
   ],
   [
-    /finance|billing|procurement/i,
-    "pricing price charges monthly billing fees paid cost budget",
+    /finance|billing|procurement|pricing|cost|budget/i,
+    "pricing price charges monthly billing fees paid cost budget minimum free tier overage million requests",
   ],
   [
-    /security|privacy|compliance/i,
-    "security isolation vulnerability sandbox patch breach authentication encryption",
+    /security|privacy|compliance|infosec/i,
+    "security isolation vulnerability sandbox patch breach authentication encryption v8 zero-day",
   ],
-  [/sales|marketing/i, "plans product pricing features customers comparisons"],
+  [/sales|marketing|gtm/i, "plans product pricing features customers comparisons enterprise sla"],
   [
     /emergency|disaster|relief|humanitarian/i,
-    "emergency disaster relief response shelter field evacuation aid",
+    "emergency disaster relief response shelter field evacuation aid deployable mobile kitchen generator water",
   ],
   [
-    /festival|event|catering|concert/i,
-    "event festival crowd outdoor catering venue capacity",
+    /festival|event|catering|concert|planner|open-air|outdoor/i,
+    "event festival crowd outdoor open air catering venue capacity commercial throughput food truck stall",
   ],
   [
-    /community|school|education|teacher|course/i,
-    "community classroom course education school workshop teaching training",
+    /community|school|education|teacher|course|official|cooking/i,
+    "community classroom course education school workshop teaching training cooking curriculum local municipal",
   ],
 ];
+
 export function roleTerms(role) {
   if (!role) return [];
   return [
@@ -43,54 +45,66 @@ export function roleTerms(role) {
     ),
   ];
 }
+
 const hits = (bag, words) =>
   words.reduce((sum, w) => sum + Number(bag.has(w)), 0);
-export function candidateScore(label, url, query, role) {
-  const bag = new Set(terms(label + " " + new URL(url).pathname));
-  return 2 * hits(bag, query) + 1.6 * hits(bag, role);
-}
+
 function signals(doc) {
   const host = new URL(doc.id).hostname;
-  const text = doc.title + " " + doc.text.slice(0, 5000);
+  const text = doc.title + " " + doc.text.slice(0, 6000);
   const official =
     /(^|\.)(gov|edu|int)(\.[a-z]{2})?$|^(docs|developer|developers|support)\./i.test(
       host,
     );
   const evidence =
-    /\b(methodology|measurements?|measured|experiment|annual report|financial statements|court of appeals|opinion of the court|release notes)\b/i.test(
+    /\b(methodology|measurements?|measured|benchmark|latency|p95|p99|throughput|jobs\/s|jobs per second|experiment|annual report|financial statements|court of appeals|opinion of the court|release notes)\b/i.test(
       text,
     );
   const promo =
-    /\b(affiliate links?|sponsored content|earn a commission|partner links?)\b/i.test(
+    /\b(affiliate links?|sponsored content|earn a commission|partner links?|top \d+ best|best \d+ |roundup|our top picks)\b/i.test(
       text,
     );
+  const listicle =
+    /\b(top \d+|best \d+|listicle|popular roundup|comparison guide)\b/i.test(doc.title) &&
+    !evidence;
+
   const trust =
     0.35 +
     0.1 * doc.id.startsWith("https:") +
     0.08 * !!doc.date +
     0.05 * ((doc.slices?.length || 0) > 1) +
     0.18 * official +
-    0.16 * evidence -
-    0.28 * promo -
+    0.2 * evidence -
+    0.3 * promo -
+    0.18 * listicle -
     0.12 * (doc.temporalStatus === "superseded") -
     0.06 * (doc.temporalStatus === "pending");
+
   const clampedTrust = Math.max(0.05, Math.min(1, Number(trust.toFixed(2))));
   return {
     trust: clampedTrust,
-    reason: promo
-      ? "Promotional disclosure"
-      : doc.temporalStatus === "superseded"
-        ? "Historical or superseded"
-        : doc.temporalStatus === "pending"
-          ? "Pending or future change"
-          : official
-            ? "Institutional or documentation host"
-            : evidence
-              ? "Evidence or methods mentioned"
-              : doc.date
-                ? "Dated page"
-                : "Date unknown",
+    evidence,
+    promo: promo || listicle,
+    reason:
+      promo || listicle
+        ? "Promotional or listicle copy"
+        : doc.temporalStatus === "superseded"
+          ? "Historical or superseded"
+          : doc.temporalStatus === "pending"
+            ? "Pending or future change"
+            : official
+              ? "Institutional or documentation host"
+              : evidence
+                ? "Primary measurements or evidence"
+                : doc.date
+                  ? "Dated page"
+                  : "Date unknown",
   };
+}
+
+export function candidateScore(label, url, query, role) {
+  const bag = new Set(terms(label + " " + new URL(url).pathname));
+  return 2 * hits(bag, query) + 2.5 * hits(bag, role);
 }
 
 function jaccard(a, b) {
@@ -99,27 +113,31 @@ function jaccard(a, b) {
   for (const w of a) if (b.has(w)) shared++;
   return shared / (a.size + b.size - shared);
 }
+
 export function rankDocuments(
   docs,
   { query, role, freshness },
   now = Date.now(),
 ) {
-  const words = [...new Set(terms(query))],
-    intent = roleTerms(role);
+  const words = [...new Set(terms(query))];
+  const intent = roleTerms(role);
+  const directRoleWords = [...new Set(terms(role || ""))];
+
   const rows = docs
     .filter((doc) => passesFreshness(doc.date, freshness, now))
     .map((doc) => {
-      const body = terms(doc.title + " " + doc.text),
-        counts = new Map();
+      const body = terms(doc.title + " " + doc.text);
+      const counts = new Map();
       for (const w of body) counts.set(w, (counts.get(w) || 0) + 1);
       return {
         doc,
         counts,
         length: body.length,
         title: new Set(terms(doc.title + " " + new URL(doc.id).pathname)),
-        lead: new Set(body.slice(0, 180)),
+        lead: new Set(body.slice(0, 220)),
       };
     });
+
   const n = rows.length;
   if (!n) return [];
   const avg = Math.max(1, rows.reduce((sum, d) => sum + d.length, 0) / n);
@@ -129,7 +147,7 @@ export function rankDocuments(
       return [w, Math.log(1 + (n - df + 0.5) / (df + 0.5))];
     }),
   );
-  // BM25 with k1=1.2 and b=0.75, plus independent title and role boosts.
+
   const scored = rows.map(({ doc, counts, length, title, lead }) => {
     const bm25 = words.reduce((sum, w) => {
       const tf = counts.get(w) || 0;
@@ -139,8 +157,12 @@ export function rankDocuments(
       );
     }, 0);
     const matches = hits(counts, words);
-    const fit = Math.min(5, hits(lead, intent) + hits(title, intent) * 2);
-    const { trust, reason } = signals(doc);
+
+    const directHits = hits(counts, directRoleWords) + hits(title, directRoleWords) * 2;
+    const topicHits = hits(lead, intent) + hits(title, intent) * 2 + Math.min(4, hits(counts, intent) * 0.5);
+    const fit = Math.min(12, directHits * 1.8 + topicHits);
+
+    const { trust, evidence, promo, reason } = signals(doc);
     const recency =
       doc.date && /\b(newest|current|latest|recent)\b/i.test(query)
         ? 1 / (1 + Math.abs(now - Date.parse(doc.date)) / 31536000000)
@@ -151,14 +173,31 @@ export function rankDocuments(
       .trim();
     const phraseBoost =
       subject.length >= 5 && query.toLowerCase().includes(subject) ? 3 : 0;
+
+    const officialHost = new URL(doc.id).hostname;
+    const primaryFilingBoost =
+      (officialHost === "www.sec.gov" || officialHost === "data.sec.gov") &&
+      /\b(10.k|balance sheets?|annual report|financial position|assets?|goodwill|inventor|pp&e|property)\b/i.test(
+        query,
+      )
+        ? 10
+        : (officialHost === "www.law.cornell.edu" || officialHost === "en.wikisource.org") &&
+            /\b(v\.|vs\.|u\.s\.|f\.\d+d|opinion|majority|claim)\b/i.test(query)
+          ? 5
+          : 0;
+
     const score =
       bm25 +
       matches * 1.3 +
       hits(title, words) * 1.2 +
-      fit * 1.5 +
-      trust * 3 +
+      fit * (role ? 4.0 : 0) +
+      trust * 4 +
+      (evidence ? 3 : 0) -
+      (promo ? 4 : 0) +
       recency * 2 +
-      phraseBoost;
+      phraseBoost +
+      primaryFilingBoost;
+
     const why = clampDetail(
       [
         matches + " of " + words.length + " query terms",
@@ -176,6 +215,7 @@ export function rankDocuments(
       result: { url: doc.id, title: doc.title, date: doc.date, trust, why },
     };
   });
+
   const seen = new Set(),
     urls = new Set(),
     keptSets = [];
@@ -184,7 +224,6 @@ export function rankDocuments(
     .filter(({ doc, termSet }) => {
       const normalized = doc.text.replace(/\s+/g, " ").toLowerCase();
       if (seen.has(normalized) || urls.has(doc.id)) return false;
-      // Collapse near-duplicate pages (same substantial body with minor wrapper changes).
       if (termSet.size >= 25 && keptSets.some((prev) => jaccard(prev, termSet) >= 0.92)) {
         return false;
       }
