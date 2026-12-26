@@ -11,7 +11,7 @@ const concepts = [
   ],
   [/goodwill/i, "Goodwill"],
   [/deferred tax(?:es| assets?)/i, "DeferredIncomeTaxAssetsNet"],
-  [/cash and cash equivalents/i, "CashAndCashEquivalentsAtCarryingValue"],
+  [/cash and (?:cash equivalents|short[- ]term investments)/i, "CashAndCashEquivalentsAtCarryingValue"],
   [/short.term investments/i, "ShortTermInvestments"],
   [/total liabilities/i, "Liabilities"],
   [/accounts receivable/i, "AccountsReceivableNetCurrent"],
@@ -138,8 +138,11 @@ async function resolveBalanceSheetHtml(cik10, entityName, years, fetchPage, dead
 export async function findFilings(query, fetchPage, deadline) {
   const tags = concepts.filter(([pattern]) => pattern.test(query)).map(([, tag]) => tag);
   const hasFilingCue =
-    /\b10.k\b|balance sheets?|annual report|financial position/i.test(query) ||
-    (tags.length > 0 && /\bfy\s*20\d{2}\b|\b(19|20)\d{2}\b/i.test(query));
+    /\b10[- ]?k\b|balance sheets?|annual report|financial position/i.test(query) ||
+    (tags.length > 0 &&
+      /\b(fy\s*20\d{2}|20\d{2}|total current assets|cash and short[- ]term|inventor(?:y|ies)\b.*\bcurrent assets|goodwill|deferred tax|property[,\s]+plant)\b/i.test(
+        query,
+      ));
   if (!hasFilingCue) return [];
 
   const entities = query.match(/\b[A-Z][A-Za-z0-9.&-]*(?:\s+[A-Z][A-Za-z0-9.&-]*)*/g) || [];

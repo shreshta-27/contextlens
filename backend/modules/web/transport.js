@@ -158,8 +158,13 @@ async function download(url, signal, { jar, post, resource }) {
       );
     const chunks = [];
     let total = 0;
+    const partialCap = url.hostname === "aclanthology.org" && url.pathname.startsWith("/events/") ? 700_000 : 0;
     for await (const chunk of response) {
       total += chunk.length;
+      if (partialCap && total >= partialCap) {
+        chunks.push(chunk);
+        break;
+      }
       if (total > LIMIT)
         throw new RetrievalError(
           "Source exceeds the 20 MB retrieval limit.",

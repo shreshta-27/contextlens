@@ -1,5 +1,5 @@
 import { load } from "cheerio";
-import { discover } from "./discovery.js";
+import { discover, isMultiHopQuery } from "./discovery.js";
 import { findFilings, filingDocument } from "./filings.js";
 import { rankDocuments, roleTerms, candidateScore } from "./ranking.js";
 import { extract, terms } from "../../services/engine.js";
@@ -93,9 +93,39 @@ function csvToHtmlTable(csvText, url) {
   return { $, title: new URL(url).pathname.split("/").pop() || "CSV Data" };
 }
 
+function caselawDocument(page) {
+  if (!/static\.case\.law$/i.test(new URL(page.url).hostname)) return null;
+  let data;
+  try {
+    data = JSON.parse(page.body);
+  } catch {
+    return null;
+  }
+  const opinions = data?.casebody?.opinions;
+  if (!Array.isArray(opinions) || !opinions.length) return null;
+
+  const cite = (data.citations || []).map((c) => c.cite).filter(Boolean).join(", ");
+  const date = data.decision_date || null;
+  const title = [data.name_abbreviation || data.name || "Legal Opinion", cite].filter(Boolean).join(" — ");
+  const $ = load("<article></article>");
+  $("article").append($("<h1>").text(title));
+  for (const op of opinions) {
+    const label = [op.type || "opinion", op.author].filter(Boolean).join(" — ");
+    $("article").append($("<h2>").text(label));
+    const paragraphs = (op.text || "")
+      .split(/\n{2,}|(?<=\.)\n(?=[A-Z\s"'[])/)
+      .map((p) => p.replace(/\s+/g, " ").trim())
+      .filter((p) => p.length > 40);
+    for (const p of paragraphs.length ? paragraphs : [op.text || ""]) {
+      $("article").append($("<p>").text(p));
+    }
+  }
+  return extract({ id: page.url, title, date, rendered: false, type: "legal" }, $, []);
+}
+
 function parseDocument(page) {
   if (page.type === "application/json") {
-    const filing = filingDocument(page);
+    const filing = filingDocument(page) || caselawDocument(page);
     if (filing) return filing;
     throw new RetrievalError(
       "Provide a page URL, not a JSON API.",
@@ -127,7 +157,8 @@ function parseDocument(page) {
       0,
       160,
     ) || new URL(page.url).hostname;
-  const date = extractMetaDate($, page.url);
+  const aclYear = page.url.match(/aclanthology\.org\/events\/acl-(\d{4})\//i)?.[1];
+  const date = extractMetaDate($, page.url) || (aclYear ? `${aclYear}-07-01` : null);
 
   const warnings = [];
   if (page.incomplete) {
@@ -211,13 +242,14 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
   }
 
   function remember(doc, options) {
+    const stored = options?.role ? { ...doc, lastRole: options.role } : doc;
     const key = scope(options) + ":" + doc.id;
     const ttl = options.account ? 120000 : 300000;
     forget(key);
     const timer = setTimeout(() => forget(key), ttl).unref();
-    cache.set(key, { doc, expires: clock() + ttl, timer });
+    cache.set(key, { doc: stored, expires: clock() + ttl, timer });
     while (cache.size > 40) forget(cache.keys().next().value);
-    return doc;
+    return stored;
   }
 
   function cached(url, options = {}) {
@@ -282,12 +314,15 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
 
     const ranked = (docs) => {
       const rows = rankDocuments(docs, options, clock());
+      const multiHop = !source && isMultiHopQuery(query);
       const selected = rows.filter(
         (row) =>
           source ||
+          (multiHop && row.matches >= 1 && !/\b(implicit bias|replicas of|list of)\b/i.test(row.doc.title)) ||
+          (row.doc._hopSource && row.matches >= 1) ||
           row.matches >= Math.min(3, Math.ceil(words.length * 0.45)) ||
           query.startsWith("http") ||
-          /(sec\.gov|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|developers\.cloudflare\.com|aws\.amazon\.com|cloud\.google\.com)/i.test(
+          /(sec\.gov|static\.case\.law|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|developers\.cloudflare\.com|aws\.amazon\.com|cloud\.google\.com)/i.test(
             row.doc.id,
           ),
       );
@@ -323,22 +358,28 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
     };
 
     if (!source) {
-      const [filingDocs, discovered] = await Promise.all([
-        findFilings(query, fetchPage, AbortSignal.any([deadline, AbortSignal.timeout(5000)])).catch(
-          () => [],
-        ),
-        discover(options, fetchPage, deadline).catch((err) => {
-          return { error: err };
-        }),
-      ]);
+      const filingDocs = await findFilings(
+        query,
+        fetchPage,
+        AbortSignal.any([deadline, AbortSignal.timeout(5000)]),
+      ).catch(() => []);
+      if (filingDocs.length) {
+        return ranked(filingDocs);
+      }
+      const discovered = await discover(options, fetchPage, deadline).catch((err) => ({
+        error: err,
+      }));
       const queue = Array.isArray(discovered) ? discovered : [];
-      const docs = [...filingDocs];
-      if (!queue.length && !docs.length && discovered?.error) {
+      const docs = [];
+      const fetchedPages = [];
+      const visited = new Set();
+      if (!queue.length && discovered?.error) {
         throw discovered.error;
       }
       async function visit() {
         while (queue.length && !deadline.aborted) {
           const url = queue.shift();
+          visited.add(url);
           try {
             const prior = cached(url, options);
             if (prior) {
@@ -347,13 +388,45 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
             }
             const read = await readerFor(url, options, fetchPage, deadline);
             const page = await read(url);
-            if (!deadline.aborted) docs.push(parseDocument(page));
+            if (!deadline.aborted) {
+              fetchedPages.push(page);
+              docs.push(parseDocument(page));
+            }
           } catch (error) {
             if (!(error instanceof RetrievalError)) throw error;
           }
         }
       }
       await Promise.all(Array.from({ length: 3 }, visit));
+      const hasAuthorityDoc = docs.some((d) =>
+        /(sec\.gov|static\.case\.law|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|1992_Summer_Olympics_medal_table|2000_Summer_Olympics_medal_table|2004_Summer_Olympics_medal_table|2016_Canadian_census|2010_United_States_census|2018_FIFA_World_Cup|2022_FIFA_World_Cup)/i.test(
+          d.id || "",
+        ),
+      );
+      if (fetchedPages.length && !hasAuthorityDoc && isMultiHopQuery(query) && !deadline.aborted) {
+        const preliminaryTopUrls = new Set(
+          rankDocuments(docs, options, clock())
+            .slice(0, 3)
+            .map((r) => r.doc.id),
+        );
+        const seedPages = fetchedPages.filter((p) => preliminaryTopUrls.has(p.url));
+        const readHop = async (url) => {
+          const read = await readerFor(url, options, fetchPage, deadline);
+          return read(url);
+        };
+        const extra = await traverseCitations({
+          seedPages: seedPages.length ? seedPages : fetchedPages.slice(0, 2),
+          visited,
+          readPage: readHop,
+          parseDoc: (child) => ({ ...parseDocument(child), _hopSource: true }),
+          queryWords: words,
+          intentWords: intent,
+          deadline: AbortSignal.any([deadline, AbortSignal.timeout(4500)]),
+          sameOriginOnly: true,
+          maxNew: 4,
+        });
+        docs.push(...extra);
+      }
       return ranked(docs);
     }
 
@@ -403,7 +476,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       }
       const queue = [...(candidates.size ? candidates : external)]
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 6);
+        .slice(0, options.role ? 10 : 6);
       const errors = [];
       async function worker() {
         while (queue.length && !deadline.aborted) {

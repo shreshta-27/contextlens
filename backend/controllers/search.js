@@ -80,7 +80,7 @@ export function searchController(name, base, live) {
     if (name === "inspect") {
       res.set("X-Retrieval-Mode", doc.rendered ? "browser" : "static");
       res.set("X-Document-Tokens", String(doc.fullTokens || 0));
-      const list = outline(doc, data.query).slice(0, 200);
+      const list = outline(doc, data.query, doc.lastRole || null).slice(0, 200);
       while (
         Buffer.byteLength(JSON.stringify({ outline: list, warnings })) > 65536
       ) {

@@ -8,7 +8,7 @@ import {
   passesFreshness,
 } from "../modules/core/freshness.js";
 import { isHiddenStyle } from "../modules/core/safety.js";
-import { traverseCitations } from "../modules/core/multihop.js";
+import { traverseCitations, extractCitedLinks } from "../modules/core/multihop.js";
 import { filingDocument } from "../modules/web/filings.js";
 import { scope } from "../modules/web/access.js";
 
@@ -165,4 +165,36 @@ test("SEC filing XBRL JSON parses instant annual balances cleanly", () => {
   });
   assert.ok(doc);
   assert.match(doc.text, /43,715 million USD/);
+});
+
+test("primary engineering benchmark outranks unsubstantiated listicles", async () => {
+  const { rankDocuments } = await import("../modules/web/ranking.js");
+  const docs = [
+    {
+      id: "https://blog.example.org/best-queues",
+      title: "Top 10 Best Job Queues for 2026 Roundup",
+      date: "2026-01-10",
+      text: "Check out our top picks for job queues. Affiliate links earn a commission. QueueX is great and everyone uses it.",
+      slices: [{ slice_id: "1", title: "Top Picks", content: "Best job queues.", tokens: 10 }],
+    },
+    {
+      id: "https://eng.example.org/queue-bench",
+      title: "Measuring Three Job Queues Under Production Load",
+      date: "2026-02-01",
+      text: "Methodology: We benchmarked BullMQ, Graphile Worker, and River using a reproducible harness. Results: 4200 jobs/s throughput, p95 latency 14.2 ms, p99 latency 29.8 ms.",
+      slices: [{ slice_id: "2", title: "Results", content: "p95 latency 14.2 ms", tokens: 10 }],
+    },
+  ];
+  const ranked = rankDocuments(docs, { query: "job queue performance", role: null, freshness: null });
+  assert.equal(ranked[0].result.url, "https://eng.example.org/queue-bench");
+});
+
+test("wikipedia infobox extraction surfaces namesake biography links for multi-hop", () => {
+  const page = {
+    url: "https://en.wikipedia.org/wiki/Eiffel_Tower",
+    type: "text/html",
+    body: `<html><body><table class="infobox"><tr><th>Named for</th><td><a href="/wiki/Gustave_Eiffel">Gustave Eiffel</a></td></tr></table></body></html>`,
+  };
+  const links = extractCitedLinks(page, ["eiffel", "tower", "born"], []);
+  assert.equal(links[0].url, "https://en.wikipedia.org/wiki/Gustave_Eiffel");
 });

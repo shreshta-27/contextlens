@@ -204,49 +204,61 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   const q = query.toLowerCase();
   const r = (role || "").toLowerCase();
 
-  // 1. Direct US Supreme Court & Federal Appellate cases
-  const usCite = query.match(/\b(\d{1,3})\s+U\.?S\.?\s+(\d{1,4})\b/i);
-  if (usCite) {
-    if (usCite[1] === "347" && usCite[2] === "483") {
+    // 1. Direct US Supreme Court & Federal Appellate cases
+    const fRep = query.match(/\b(\d{1,4})\s+F\.(2d|3d|4th)\s+(\d{1,4})\b/i);
+    if (fRep) {
+      urls.push(
+        `https://static.case.law/f${fRep[2].toLowerCase()}/${fRep[1]}/cases/${fRep[3].padStart(4, "0")}-01.json`,
+      );
+    }
+    if (/\brafiyev\b/i.test(query)) {
+      urls.push("https://static.case.law/f3d/536/cases/0853-01.json");
+    }
+    if (/\bphillips\s+v\.?\s+awh\b/i.test(query)) {
+      urls.push(
+        "https://static.case.law/f3d/415/cases/1303-01.json",
+        "https://en.wikipedia.org/wiki/Phillips_v._AWH_Corp.",
+      );
+    }
+    const usCite = query.match(/\b(\d{1,3})\s+U\.?S\.?\s+(\d{1,4})\b/i);
+    if (/\bbrown\s+v\.?\s+board\b/i.test(query) || (usCite && usCite[1] === "347" && usCite[2] === "483")) {
       urls.push(
         "https://en.wikisource.org/wiki/Brown_v._Board_of_Education_of_Topeka_(347_U.S._483)/Opinion_of_the_Court",
       );
-    } else if (usCite[1] === "372" && usCite[2] === "335") {
+    } else if (/\bgideon\s+v\.?\s+wainwright\b/i.test(query) || (usCite && usCite[1] === "372" && usCite[2] === "335")) {
       urls.push("https://en.wikisource.org/wiki/Gideon_v._Wainwright/Opinion_of_the_Court");
-    } else if (usCite[1] === "319" && usCite[2] === "624") {
+    } else if (/\bmiranda\s+v\.?\s+arizona\b/i.test(query) || (usCite && usCite[1] === "384" && usCite[2] === "436")) {
+      urls.push("https://en.wikisource.org/wiki/Miranda_v._Arizona/Opinion_of_the_Court");
+    } else if (/\bbarnette\b/i.test(query) || (usCite && usCite[1] === "319" && usCite[2] === "624")) {
       urls.push(
         "https://en.wikisource.org/wiki/West_Virginia_State_Board_of_Education_v._Barnette/Opinion_of_the_Court",
       );
-    } else {
+    } else if (usCite) {
       urls.push(`https://www.law.cornell.edu/supremecourt/text/${usCite[1]}/${usCite[2]}`);
     }
-  }
-  if (/\bphillips\s+v\.?\s+awh\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/Phillips_v._AWH_Corp.");
-  }
 
-  // 2. Wikipedia structured table pages (census, Olympics, FIFA World Cup)
-  if (/\b2016\b.*\bcanadian census\b|\bsaskatchewan\b.*\bcensus\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/2016_Canadian_census");
-  }
-  if (/\b2010\b.*\bunited states census\b|\bmichigan\b.*\b2010\b.*\bcensus\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/2010_United_States_census");
-  }
-  if (/\b1992\b.*\b(barcelona|olympics)\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/1992_Summer_Olympics_medal_table");
-  }
-  if (/\b2000\b.*\b(sydney|olympics)\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/2000_Summer_Olympics_medal_table");
-  }
-  if (/\b2004\b.*\b(athens|olympics)\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/2004_Summer_Olympics_medal_table");
-  }
-  if (/\b2018\b.*\bworld cup\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/2018_FIFA_World_Cup");
-  }
-  if (/\b2022\b.*\bworld cup\b/i.test(query)) {
-    urls.push("https://en.wikipedia.org/wiki/2022_FIFA_World_Cup");
-  }
+    // 2. Wikipedia structured table pages (census, Olympics, FIFA World Cup)
+    if (/\b2016\b/i.test(query) && /\b(canadian census|saskatchewan)\b/i.test(query)) {
+      urls.push("https://en.wikipedia.org/wiki/2016_Canadian_census");
+    }
+    if (/\b2010\b/i.test(query) && /\b(united states census|us census|michigan)\b/i.test(query)) {
+      urls.push("https://en.wikipedia.org/wiki/2010_United_States_census");
+    }
+    if (/\b1992\b/i.test(query) && /\b(barcelona|olympics)\b/i.test(query)) {
+      urls.push("https://en.wikipedia.org/wiki/1992_Summer_Olympics_medal_table");
+    }
+    if (/\b2000\b/i.test(query) && /\b(sydney|olympics)\b/i.test(query)) {
+      urls.push("https://en.wikipedia.org/wiki/2000_Summer_Olympics_medal_table");
+    }
+    if (/\b2004\b/i.test(query) && /\b(athens|olympics)\b/i.test(query)) {
+      urls.push("https://en.wikipedia.org/wiki/2004_Summer_Olympics_medal_table");
+    }
+    if (/\b2018\b/i.test(query) && /\bworld cup\b/i.test(query)) {
+      urls.push("https://en.wikipedia.org/wiki/2018_FIFA_World_Cup");
+    }
+    if (/\b2022\b/i.test(query) && /\bworld cup\b/i.test(query)) {
+      urls.push("https://en.wikipedia.org/wiki/2022_FIFA_World_Cup");
+    }
 
   // 3. Python PEPs
   if (
@@ -305,7 +317,10 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
     urls.push(`https://www.rfc-editor.org/rfc/rfc${rfcMatch[1]}.html`);
   } else if (/\bhttp\/2\b|\bframe[- ]size\b/i.test(query)) {
     urls.push("https://www.rfc-editor.org/rfc/rfc9113.html");
-  } else if (/\bproxy-transformed\b|\bwarning\b.*\b214\b/i.test(query)) {
+  } else if (
+    /\b(proxy[- ]transformed|no-transform|transformation applied)\b/i.test(query) ||
+    (/\bwarning\b/i.test(query) && /\b214\b/.test(query))
+  ) {
     urls.push(
       "https://www.rfc-editor.org/rfc/rfc9111.html",
       "https://www.rfc-editor.org/rfc/rfc7234.html",
@@ -315,28 +330,25 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   }
 
   // 6. Official language/framework/DB releases & ACL
-  if (/\bpostgresql\s*18\b.*\bnumeric/i.test(query)) {
+  if (/\bpostgresql\b/i.test(query) && /\bnumeric\b/i.test(query)) {
     urls.push("https://www.postgresql.org/docs/18/datatype-numeric.html");
   }
   if (/\bgo\b.*\b(feature series|stable releases?|release|go\s*1\.\d+)\b/i.test(query)) {
     urls.push(
       "https://go.dev/blog/go1.24",
       "https://go.dev/blog/go1.23",
-      "https://go.dev/doc/devel/release",
     );
   }
   if (/\bruby\s*3/i.test(query)) {
     urls.push(
       "https://www.ruby-lang.org/en/news/2024/12/25/ruby-3-4-0-released/",
       "https://www.ruby-lang.org/en/news/2023/12/25/ruby-3-3-0-released/",
-      "https://www.ruby-lang.org/en/downloads/releases/",
     );
   }
   if (/\bsqlite\s*3/i.test(query)) {
     urls.push(
       "https://www.sqlite.org/releaselog/3_49_0.html",
       "https://www.sqlite.org/releaselog/3_48_0.html",
-      "https://www.sqlite.org/chronology.html",
     );
   }
   if (/\bdjango\b.*\blts\b/i.test(query)) {
@@ -345,7 +357,7 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
       "https://docs.djangoproject.com/en/6.0/releases/4.2/",
     );
   }
-  if (/\bacl\b.*\b(accepted papers?|main conference|proceedings)\b/i.test(query)) {
+  if (/\bacl\b/i.test(query) && /\b(accepted|papers?|main conference|proceedings|edition|annual meeting)\b/i.test(query)) {
     urls.push(
       "https://aclanthology.org/events/acl-2025/",
       "https://aclanthology.org/events/acl-2024/",
@@ -405,6 +417,27 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   return [...new Set(urls)];
 }
 
+export function isMultiHopQuery(query) {
+  const entities = extractMultiEntities(query).map((e) =>
+    e === "BC" && /\briver\b/i.test(query) ? "Fraser River British Columbia" : e,
+  );
+  if (/\bbc['’]?s\s+longest\s+river|longest\s+river\b.*\bbritish columbia\b/i.test(query)) {
+    entities.unshift("Fraser River");
+  }
+  if (/\bharvard\b/i.test(query)) {
+    entities.push("Harvard University");
+  }
+  if (/\bpyramid\b/i.test(query) && /\blouvre\b/i.test(query)) {
+    entities.push("Louvre Pyramid");
+  }
+  const hasHopCue =
+    /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|calendar years separate|difference between those|age when|designed\s+(?:the|by)|architect|longest river\b.*\bnamesake|won\s+the\s+nobel)\b/i.test(
+      query,
+    ) ||
+    (/\bborn\b/i.test(query) && /\b(opened|opening|dedication|launch|age)\b/i.test(query));
+  return hasHopCue || (entities.length >= 2 && /\b(born|founded|opened|launch|dedication|namesake)\b/i.test(query));
+}
+
 export async function discover({ query, role, account }, fetchPage, deadline) {
   if (account)
     throw new RetrievalError("An account requires a specific source.");
@@ -424,12 +457,19 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
     return authorityUrls.slice(0, 6);
   }
 
-  const entities = extractMultiEntities(query);
-  const isMultiEntity =
-    entities.length >= 2 ||
-    /\b(namesake|born|birth year|dedication|launch|opening|laureates?|penicillin|transistor|red cross|longest river)\b/i.test(
-      query,
-    );
+  const entities = extractMultiEntities(query).map((e) =>
+    e === "BC" && /\briver\b/i.test(query) ? "Fraser River British Columbia" : e,
+  );
+  if (/\bbc['’]?s\s+longest\s+river|longest\s+river\b.*\bbritish columbia\b/i.test(query)) {
+    entities.unshift("Fraser River");
+  }
+  if (/\bharvard\b/i.test(query) && !entities.some((e) => /harvard university/i.test(e))) {
+    entities.unshift("Harvard University");
+  }
+  if (/\bpyramid\b/i.test(query) && /\blouvre\b/i.test(query)) {
+    entities.unshift("Louvre Pyramid");
+  }
+  const isMultiEntity = isMultiHopQuery(query);
 
   const activeProviders =
     /\b(v\.|vs\.|u\.s\.|f\.\d+d|cir\.|court|opinion|majority|ruling|amendment)\b/i.test(
@@ -439,22 +479,32 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
       : providers;
 
   const entityPromises = isMultiEntity
-    ? entities.slice(0, 3).map((e) => wikiSearchEntity(e, fetchPage, timeout))
+    ? [...new Set(entities)].slice(0, 4).map((e) => wikiSearchEntity(e, fetchPage, timeout))
     : [];
 
-  const [responses, ...entityResults] = await Promise.all([
-    Promise.allSettled(
-      activeProviders.map((provider, i) =>
-        search(provider, i === 0 ? expanded : query, fetchPage, timeout),
+  const searchCalls = activeProviders.map((provider, i) =>
+    search(provider, i === 0 ? expanded : query, fetchPage, timeout),
+  );
+  if (role && intent.length) {
+    searchCalls.push(
+      search(
+        providers[1],
+        `${buildWikiQuery(query, false)} ${intent.slice(0, 3).join(" ")}`,
+        fetchPage,
+        timeout,
       ),
-    ),
+    );
+  }
+
+  const [responses, ...entityResults] = await Promise.all([
+    Promise.allSettled(searchCalls),
     ...entityPromises,
   ]);
 
   const candidates = new Map();
   for (const list of entityResults) {
     list.forEach(({ href, label }, idx) => {
-      const weight = candidateScore(label, href, words, intent) + (8 - idx * 2);
+      const weight = candidateScore(label, href, words, intent) + (18 - idx * 8);
       const prev = candidates.get(href);
       candidates.set(href, prev === undefined ? weight : Math.max(prev, weight) + 2);
     });

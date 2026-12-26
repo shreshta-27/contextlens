@@ -61,13 +61,17 @@ export function extractMetaDate($, url = "") {
     const iso = validIso(Number(urlDate[1]), Number(urlDate[2]) - 1, Number(urlDate[3]));
     if (iso) return iso;
   }
+  const clone = $.load($.html());
+  clone("nav,header,footer,script,style,aside").remove();
   const headText = (
-    $("h1,h2,.release-date,.post-meta,.byline,.published,time,p")
-      .slice(0, 8)
-      .text() || ""
+    clone("title,h1,h2,.release-date,.post-meta,.byline,.published,time,main,article,#content,body")
+      .slice(0, 6)
+      .toArray()
+      .map((el) => clone(el).text())
+      .join(" ") || ""
   )
     .replace(/\s+/g, " ")
-    .slice(0, 900);
+    .slice(0, 1400);
   const dates = extractDatesFromText(headText);
   return dates[0] || null;
 }

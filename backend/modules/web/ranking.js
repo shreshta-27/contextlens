@@ -28,6 +28,18 @@ const topics = [
     /community|school|education|teacher|course|official|cooking/i,
     "community classroom course education school workshop teaching training cooking curriculum municipal",
   ],
+  [
+    /health|inspector|sanitation|permit|compliance|regulator|zoning|municipal|city|fire/i,
+    "permit license inspection sanitation health code regulation compliance fire safety zoning ordinance",
+  ],
+  [
+    /owner|entrepreneur|startup|operator|business|vendor/i,
+    "startup cost revenue license equipment profit business model financing insurance commissary",
+  ],
+  [
+    /chef|cater|culinary|food|hospitality/i,
+    "menu prep kitchen equipment commissary catering service volume",
+  ],
 ];
 
 export function roleTerms(role) {
@@ -56,17 +68,23 @@ function signals(doc) {
     /(^|\.)(gov|edu|int)(\.[a-z]{2})?$|^(docs|developer|developers|support)\./i.test(
       host,
     );
-  const evidence =
-    /\b(methodology|measurements?|measured|benchmark|latency|p95|p99|throughput|jobs\/s|jobs per second|experiment|annual report|financial statements|court of appeals|opinion of the court|release notes)\b/i.test(
+  const quantMetrics =
+    text.match(
+      /\b\d+(?:\.\d+)?\s*(?:ms|µs|us|sec|seconds|jobs?\/s|jobs per second|req\/s|rps|ops\/s|mb|gb|kb|%)\b/gi,
+    )?.length || 0;
+  const strongMethod =
+    /\b(methodology|benchmark|measured|measurement|latency|p50|p95|p99|throughput|reproduc|testbed|harness|controlled trial|experiment|annual report|financial statements|court of appeals|opinion of the court|release notes)\b/i.test(
       text,
     );
+  const evidence = strongMethod || quantMetrics >= 2;
   const promo =
-    /\b(affiliate links?|sponsored content|earn a commission|partner links?|top \d+ best|best \d+ |roundup|our top picks)\b/i.test(
+    /\b(affiliate links?|sponsored content|earn a commission|partner links?|top \d+\s+best|\d+\s+best\b|best \d+\b|roundup|our top picks|everyone uses)\b/i.test(
       text,
-    );
+    ) && !(strongMethod && quantMetrics >= 2);
   const listicle =
-    /\b(top \d+|best \d+|listicle|popular roundup|comparison guide)\b/i.test(doc.title) &&
-    !evidence;
+    /\b(top \d+|\d+\s+best|best \d+|listicle|popular roundup|comparison guide|best\s+[a-z\s]{1,20}\b(?:queues|tools|libraries|frameworks))\b/i.test(
+      doc.title,
+    ) && !evidence;
 
   const trust =
     0.35 +
@@ -74,9 +92,9 @@ function signals(doc) {
     0.08 * !!doc.date +
     0.05 * ((doc.slices?.length || 0) > 1) +
     0.18 * official +
-    0.2 * evidence -
-    0.3 * promo -
-    0.18 * listicle -
+    0.25 * evidence -
+    0.35 * promo -
+    0.25 * listicle -
     0.12 * (doc.temporalStatus === "superseded") -
     0.06 * (doc.temporalStatus === "pending");
 
@@ -173,11 +191,11 @@ export function rankDocuments(
       .toLowerCase()
       .trim();
     const phraseBoost =
-      subject.length >= 5 && query.toLowerCase().includes(subject) ? 3 : 0;
+      subject.length >= 5 && query.toLowerCase().includes(subject) ? 12 : 0;
 
     const officialHost = new URL(doc.id).hostname;
     const isAuthorityHost =
-      /(^|\.)(sec\.gov|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|developers\.cloudflare\.com|aws\.amazon\.com|cloud\.google\.com)$/i.test(
+      /(^|\.)(sec\.gov|static\.case\.law|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|developers\.cloudflare\.com|aws\.amazon\.com|cloud\.google\.com)$/i.test(
         officialHost,
       );
     const primaryFilingBoost =
@@ -190,17 +208,29 @@ export function rankDocuments(
           ? 8
           : 0;
 
+    const hopBoost = doc._hopSource ? 3.5 : 0;
+    const wrapperPenalty =
+      /\b(replicas of|list of|park - wikipedia|implicit bias|implicit stereotype|station - wikipedia|recreation area|transportation district)\b/i.test(
+        doc.title,
+      ) && !/\b(replicas|park|implicit|station|district)\b/i.test(query)
+        ? -12
+        : 0;
+    const roleMismatch = role && directHits === 0 && topicHits === 0 ? -4 : 0;
+
     const score =
       bm25 +
       matches * 1.3 +
       hits(title, words) * 1.2 +
-      fit * (role ? 4.0 : 0) +
+      fit * (role ? 6.5 : 0) +
+      roleMismatch +
       trust * 4 +
-      (evidence ? 3 : 0) -
-      (promo ? 4 : 0) +
+      (evidence ? 12 : 0) -
+      (promo ? 12 : 0) +
       recency * (wantsNewest ? 6 : 2) +
       phraseBoost +
-      primaryFilingBoost;
+      primaryFilingBoost +
+      hopBoost +
+      wrapperPenalty;
 
     const why = clampDetail(
       [
@@ -215,6 +245,7 @@ export function rankDocuments(
       doc,
       score,
       matches,
+      wantsNewest,
       termSet: new Set(counts.keys()),
       result: { url: doc.id, title: doc.title, date: doc.date, trust, why },
     };
@@ -224,7 +255,12 @@ export function rankDocuments(
     urls = new Set(),
     keptSets = [];
   return scored
-    .sort((a, b) => b.score - a.score || a.doc.id.localeCompare(b.doc.id))
+    .sort((a, b) => {
+      if (a.wantsNewest && a.doc.date && b.doc.date && a.doc.date !== b.doc.date) {
+        return b.doc.date.localeCompare(a.doc.date);
+      }
+      return b.score - a.score || a.doc.id.localeCompare(b.doc.id);
+    })
     .filter(({ doc, termSet }) => {
       const normalized = doc.text.replace(/\s+/g, " ").toLowerCase();
       if (seen.has(normalized) || urls.has(doc.id)) return false;

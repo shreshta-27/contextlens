@@ -62,6 +62,6 @@ export function find({ query, role, freshness }, base, now = Date.now()) {
     .map((item) => item.result);
 }
 
-export function outline(doc, query) {
-  return rankSlices(doc, query);
+export function outline(doc, query, role = null) {
+  return rankSlices(doc, query, role);
 }

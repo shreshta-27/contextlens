@@ -5,7 +5,7 @@ export default function Evidence({ data }) {
   const [header, ...rows] = opened.content
     .split("\n")
     .map((row) => row.split(" | "));
-  const saving = Math.floor(1000 * (1 - slice.tokens / full)) / 10;
+  const saving = full > 0 ? Math.floor(1000 * (1 - slice.tokens / full)) / 10 : 0;
   return (
     <>
       <div className="row spread">
