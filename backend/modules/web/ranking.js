@@ -18,15 +18,15 @@ const topics = [
   [/sales|marketing|gtm/i, "plans product pricing features customers comparisons enterprise sla"],
   [
     /emergency|disaster|relief|humanitarian/i,
-    "emergency disaster relief response shelter field evacuation aid deployable mobile kitchen generator water",
+    "emergency disaster relief response shelter field evacuation aid deployable",
   ],
   [
     /festival|event|catering|concert|planner|open-air|outdoor/i,
-    "event festival crowd outdoor open air catering venue capacity commercial throughput food truck stall",
+    "event festival crowd outdoor open air catering venue capacity commercial throughput",
   ],
   [
     /community|school|education|teacher|course|official|cooking/i,
-    "community classroom course education school workshop teaching training cooking curriculum local municipal",
+    "community classroom course education school workshop teaching training cooking curriculum municipal",
   ],
 ];
 
@@ -163,8 +163,9 @@ export function rankDocuments(
     const fit = Math.min(12, directHits * 1.8 + topicHits);
 
     const { trust, evidence, promo, reason } = signals(doc);
+    const wantsNewest = /\b(newest|most recent|latest|two newest)\b/i.test(query);
     const recency =
-      doc.date && /\b(newest|current|latest|recent)\b/i.test(query)
+      doc.date && wantsNewest
         ? 1 / (1 + Math.abs(now - Date.parse(doc.date)) / 31536000000)
         : 0;
     const subject = doc.title
@@ -175,15 +176,18 @@ export function rankDocuments(
       subject.length >= 5 && query.toLowerCase().includes(subject) ? 3 : 0;
 
     const officialHost = new URL(doc.id).hostname;
+    const isAuthorityHost =
+      /(^|\.)(sec\.gov|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|developers\.cloudflare\.com|aws\.amazon\.com|cloud\.google\.com)$/i.test(
+        officialHost,
+      );
     const primaryFilingBoost =
       (officialHost === "www.sec.gov" || officialHost === "data.sec.gov") &&
       /\b(10.k|balance sheets?|annual report|financial position|assets?|goodwill|inventor|pp&e|property)\b/i.test(
         query,
       )
         ? 10
-        : (officialHost === "www.law.cornell.edu" || officialHost === "en.wikisource.org") &&
-            /\b(v\.|vs\.|u\.s\.|f\.\d+d|opinion|majority|claim)\b/i.test(query)
-          ? 5
+        : isAuthorityHost
+          ? 8
           : 0;
 
     const score =
@@ -194,7 +198,7 @@ export function rankDocuments(
       trust * 4 +
       (evidence ? 3 : 0) -
       (promo ? 4 : 0) +
-      recency * 2 +
+      recency * (wantsNewest ? 6 : 2) +
       phraseBoost +
       primaryFilingBoost;
 

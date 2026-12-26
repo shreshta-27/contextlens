@@ -164,7 +164,7 @@ export async function findFilings(query, fetchPage, deadline) {
 
   const id = match._id.padStart(10, "0");
   const entityLabel = (match._source.entity || issuer).split("(")[0].trim();
-  const years = [...query.matchAll(/\b(20\d{2})\b/g)].map((m) => m[1]);
+  const years = [...query.matchAll(/(?:fy\s*|\b)(20\d{2})\b/gi)].map((m) => m[1]);
 
   try {
     const bsDoc = await resolveBalanceSheetHtml(id, entityLabel, years, fetchPage, deadline);

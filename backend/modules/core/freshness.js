@@ -44,7 +44,7 @@ export function extractDatesFromText(text) {
   return [...found].sort();
 }
 
-export function extractMetaDate($) {
+export function extractMetaDate($, url = "") {
   const raw =
     $(
       'meta[property="article:modified_time"],meta[property="article:published_time"],meta[name="last-modified"],meta[name="date"],meta[name="pubdate"],meta[name="dcterms.date"],meta[name="citation_publication_date"]',
@@ -52,8 +52,24 @@ export function extractMetaDate($) {
       .first()
       .attr("content") || $("time[datetime]").first().attr("datetime");
   const match = raw?.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!match) return null;
-  return validIso(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (match) {
+    const iso = validIso(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (iso) return iso;
+  }
+  const urlDate = url.match(/\/(\d{4})\/(\d{2})\/(\d{2})\//);
+  if (urlDate) {
+    const iso = validIso(Number(urlDate[1]), Number(urlDate[2]) - 1, Number(urlDate[3]));
+    if (iso) return iso;
+  }
+  const headText = (
+    $("h1,h2,.release-date,.post-meta,.byline,.published,time,p")
+      .slice(0, 8)
+      .text() || ""
+  )
+    .replace(/\s+/g, " ")
+    .slice(0, 900);
+  const dates = extractDatesFromText(headText);
+  return dates[0] || null;
 }
 
 export function extractEffectiveDate(text) {

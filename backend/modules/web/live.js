@@ -49,8 +49,7 @@ function detectSoftNotFound($) {
 }
 
 function csvToHtmlTable(csvText, url) {
-  const lines = csvText.split(/\r?\n/).filter((l) => l.trim()).slice(0, 400);
-  const $ = load("<table><thead></thead><tbody></tbody></table>");
+  const lines = csvText.split(/\r?\n/).filter((l) => l.trim()).slice(0, 800);
   const parseLine = (line) => {
     const cells = [];
     let cur = "", inQ = false;
@@ -65,12 +64,32 @@ function csvToHtmlTable(csvText, url) {
     cells.push(cur.trim());
     return cells;
   };
-  lines.forEach((line, idx) => {
-    const row = $("<tr>");
-    const tag = idx === 0 ? "th" : "td";
-    for (const c of parseLine(line)) row.append($(`<${tag}>`).text(c));
-    $(idx === 0 ? "thead" : "tbody").append(row);
-  });
+  const header = parseLine(lines[0] || "");
+  const rows = lines.slice(1).map(parseLine);
+  const $ = load("<article></article>");
+  const isHttpCodes = /http-status-codes/i.test(url);
+  if (isHttpCodes) {
+    const groups = [
+      ["HTTP Status Codes 4xx-5xx Client and Server Errors", rows.filter((r) => /^[45]\d\d/.test(r[0] || ""))],
+      ["HTTP Status Codes 1xx-3xx Informational, Success, Redirection", rows.filter((r) => /^[123]\d\d/.test(r[0] || ""))],
+    ];
+    for (const [caption, subset] of groups) {
+      if (!subset.length) continue;
+      const tbl = $("<table>").append($("<caption>").text(caption));
+      const thead = $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h))));
+      const tbody = $("<tbody>").append(
+        subset.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c)))),
+      );
+      $("article").append($("<h2>").text(caption), tbl.append(thead, tbody));
+    }
+    return { $, title: "IANA HTTP Status Codes" };
+  }
+  const tbl = $("<table>").append($("<caption>").text(new URL(url).pathname.split("/").pop() || "CSV Data"));
+  const thead = $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h))));
+  const tbody = $("<tbody>").append(
+    rows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c)))),
+  );
+  $("article").append(tbl.append(thead, tbody));
   return { $, title: new URL(url).pathname.split("/").pop() || "CSV Data" };
 }
 
@@ -108,7 +127,7 @@ function parseDocument(page) {
       0,
       160,
     ) || new URL(page.url).hostname;
-  const date = extractMetaDate($);
+  const date = extractMetaDate($, page.url);
 
   const warnings = [];
   if (page.incomplete) {
@@ -268,8 +287,9 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
           source ||
           row.matches >= Math.min(3, Math.ceil(words.length * 0.45)) ||
           query.startsWith("http") ||
-          row.doc.id.startsWith("https://data.sec.gov/") ||
-          row.doc.id.startsWith("https://www.sec.gov/"),
+          /(sec\.gov|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|developers\.cloudflare\.com|aws\.amazon\.com|cloud\.google\.com)/i.test(
+            row.doc.id,
+          ),
       );
       if (!selected.length && words.length > 3) {
         for (const row of rows) {

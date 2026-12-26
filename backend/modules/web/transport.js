@@ -61,7 +61,7 @@ async function resolveHost(url, signal) {
   }
 }
 
-const LIMIT = 10_000_000;
+const LIMIT = 20_000_000;
 function userAgentFor(url) {
   const host = url.hostname.toLowerCase();
   if (host.endsWith("sec.gov")) return "ContextLens admin@contextlens.dev";
@@ -162,7 +162,7 @@ async function download(url, signal, { jar, post, resource }) {
       total += chunk.length;
       if (total > LIMIT)
         throw new RetrievalError(
-          "Source exceeds the 6 MB retrieval limit.",
+          "Source exceeds the 20 MB retrieval limit.",
           "unsupported",
         );
       chunks.push(chunk);

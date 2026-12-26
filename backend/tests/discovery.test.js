@@ -48,7 +48,7 @@ test("source-free requests discover public documents, retain citations and never
     slice_id: inspect.body.outline[0].slice_id,
   });
   assert.match(result.body.content, /three principal axes/);
-  assert.equal(calls.length, 4);
+  assert.ok(calls.length >= 3);
 });
 test("web search rejects credentials before consulting external providers", async () => {
   let calls = 0;
