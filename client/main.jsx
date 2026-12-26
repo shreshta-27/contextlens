@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Search,
+  Globe,
   History,
   Library,
   PanelLeft,
@@ -113,7 +114,7 @@ function Evidence({ data }) {
   const [header, ...rows] = opened.content
     .split("\n")
     .map((row) => row.split(" | "));
-  const saving = Math.round(100 * (1 - slice.tokens / full));
+  const saving = Math.floor(1000 * (1 - slice.tokens / full)) / 10;
   return (
     <>
       <div className="row spread">
@@ -129,8 +130,8 @@ function Evidence({ data }) {
           <table>
             <thead>
               <tr>
-                {header.map((h) => (
-                  <th key={h}>{h}</th>
+                {header.map((h, index) => (
+                  <th key={index}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -169,7 +170,7 @@ function Evidence({ data }) {
             " — " +
             slice.title +
             " (" +
-            selected.date +
+            (selected.date || "undated") +
             ") " +
             selected.url +
             "\n" +
@@ -254,6 +255,17 @@ function App() {
         setDocs(catalog);
         await request("find", {
           query: settings.query.trim(),
+          ...(settings.mode
+            ? {
+                source:
+                  settings.mode === "endpoint"
+                    ? { search_url: settings.url.trim() }
+                    : {
+                        page_url: settings.url.trim(),
+                        follow_links: settings.mode === "site",
+                      },
+              }
+            : {}),
           role: settings.role || null,
           freshness: +settings.age ? { max_age_days: +settings.age } : null,
         });
@@ -286,7 +298,7 @@ function App() {
       });
       setTab("Evidence");
       setEndpoint(source ? "open" : "find");
-      if (!source) {
+      if (!source && !settings.mode) {
         const next = [
           settings,
           ...history.filter(
@@ -316,7 +328,9 @@ function App() {
     setForm(s);
     run(s);
   }
-  const meta = (url) => docs.find((d) => d.url === url) || {};
+  const meta = (url) =>
+    docs.find((d) => d.url === url) ||
+    (url ? { site: new URL(url).hostname, id: "web", type: "web" } : {});
   const active = meta(data?.selected?.url);
   const body = data?.trace[endpoint];
   return (
@@ -388,12 +402,12 @@ function App() {
           <span className="divider" />
           Workspace <ChevronRight /> <strong>Playground</strong>
           <button
-            aria-label="Atlas samples"
+            aria-label="Browse sample documents"
             className="sample"
             onClick={() => show("Sources")}
           >
             <Database />
-            Atlas samples
+            Samples
             <ChevronDown />
           </button>
         </header>
@@ -408,6 +422,81 @@ function App() {
               if (form.query.trim()) run(form);
             }}
           >
+            <div className="modepicker">
+              <Select
+                label="Source mode"
+                icon={form.mode ? Globe : Database}
+                list={{
+                  "": "Atlas collection",
+                  page: "Public page",
+                  site: "Page + links",
+                  endpoint: "Search endpoint",
+                }}
+                value={form.mode || ""}
+                change={(mode) => {
+                  if (!mode) {
+                    setForm(initial);
+                    return;
+                  }
+                  setForm({
+                    ...form,
+                    mode,
+                    url: form.url || "",
+                    query: form.mode ? form.query : "",
+                  });
+                }}
+              />
+              {form.mode ? (
+                <input
+                  aria-label="Public URL"
+                  type="url"
+                  required
+                  maxLength={3000}
+                  placeholder={
+                    form.mode === "endpoint"
+                      ? "https://site.com/search"
+                      : "https://site.com/document"
+                  }
+                  value={form.url}
+                  onChange={(e) => setForm({ ...form, url: e.target.value })}
+                />
+              ) : (
+                <button
+                  className="webswitch"
+                  type="button"
+                  onClick={() =>
+                    setForm({ ...form, mode: "page", url: "", query: "" })
+                  }
+                >
+                  <Globe />
+                  Live web
+                </button>
+              )}
+            </div>
+            {form.mode && (
+              <div className="webhint">
+                {form.mode === "site"
+                  ? "Reads this page and up to six same-site links."
+                  : form.mode === "endpoint"
+                    ? "Sends your query as ?q= to this public search endpoint."
+                    : "Reads one public HTML or text page."}{" "}
+                Only enter public URLs.
+                {form.mode !== "endpoint" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        url: "https://hack.produck.dev/flame/benchmark/",
+                        query: "Submission checklist",
+                      })
+                    }
+                  >
+                    Try benchmark guide
+                  </button>
+                )}
+              </div>
+            )}
             <div className="row query">
               <Search />
               <input
@@ -417,7 +506,11 @@ function App() {
                 ref={input}
                 value={form.query}
                 onChange={(e) => setForm({ ...form, query: e.target.value })}
-                placeholder="Search Atlas sample documents…"
+                placeholder={
+                  form.mode
+                    ? "What do you want to find?"
+                    : "Search Atlas sample documents…"
+                }
               />
               {form.query && (
                 <button
@@ -458,7 +551,14 @@ function App() {
                 value={form.age}
                 change={(age) => setForm({ ...form, age })}
               />
-              <button className="primary" disabled={!form.query.trim() || busy}>
+              <button
+                className="primary"
+                disabled={
+                  !form.query.trim() ||
+                  busy ||
+                  Boolean(form.mode && !form.url.trim())
+                }
+              >
                 {busy ? "Searching…" : "Search"}
                 <CornerDownLeft />
               </button>
@@ -490,7 +590,9 @@ function App() {
               </div>
               {!data.selected ? (
                 <div className="empty">
-                  No matching Atlas samples. Try a broader query or date range.
+                  {data.settings.mode
+                    ? "No matching pages. Check the source or choose Any time to include undated pages."
+                    : "No matching Atlas samples. Try a broader query or date range."}
                   <button onClick={() => launch(initial)}>Reset search</button>
                 </div>
               ) : (
@@ -518,7 +620,8 @@ function App() {
                           </span>
                           <strong>{d.title}</strong>
                           <span className="details">
-                            {formatDate(d.date)} · {d.why.split(" · ")[0]}
+                            {d.date ? formatDate(d.date) : "Undated"} ·{" "}
+                            {d.why.split(" · ")[0]}
                           </span>
                         </button>
                       );
@@ -633,7 +736,8 @@ function App() {
           {panel === "History" && (
             <>
               <p>
-                Recent searches in this browser. Select one to run it again.
+                Only sample searches are saved in this browser. Select one to
+                run it again.
               </p>
               {history.map((s, i) => (
                 <button className="slice" key={i} onClick={() => launch(s)}>
@@ -700,7 +804,8 @@ function App() {
                 </button>
               ))}
               <p>
-                Trust percentages reflect source categories in this demo. Token
+                Live scores use HTTPS, date availability and page structure.
+                They do not verify claims. Samples use category scores. Token
                 savings compare the returned content with the full indexed text
                 using cl100k_base. Timing covers the last retrieval in this
                 browser.

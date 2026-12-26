@@ -737,3 +737,70 @@ dialog::backdrop {
     display: none;
   }
 }
+.modepicker,
+.webhint,
+.webswitch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.modepicker {
+  margin-bottom: 14px;
+}
+.modepicker .select {
+  color: var(--green);
+  border-color: #c6e5df;
+  background: #f1faf7;
+}
+.modepicker input {
+  flex: 1;
+  min-width: 180px;
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+}
+.webswitch,
+.webhint button {
+  color: var(--green);
+  font-size: 12px;
+}
+.webswitch {
+  margin-left: auto;
+  gap: 6px;
+}
+.webhint {
+  color: var(--muted);
+  font-size: 12px;
+  gap: 5px 12px;
+  margin-bottom: 14px;
+}
+.webhint button {
+  text-decoration: underline;
+}
+article,
+.source,
+.slice,
+.articlehead h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source .row {
+  flex-wrap: wrap;
+}
+blockquote {
+  white-space: pre-wrap;
+}
+.mark.web {
+  background: #e6f8f0;
+  color: var(--green);
+}
+@media (max-width: 620px) {
+  .modepicker input {
+    flex-basis: 100%;
+  }
+  .filters {
+    gap: 5px;
+  }
+}

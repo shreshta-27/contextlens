@@ -1,6 +1,16 @@
-# ContextLens · Search playground
+# ContextLens · Search playground and live retrieval
 
-This first module searches five fictional Atlas documents on your computer. It supports local testing of ranked results, section selection, table extraction and citation copying. It does not query the internet, accept login credentials or require MongoDB.
+The default collection searches five fictional Atlas documents on your computer. Live web mode reads public documents on demand. Neither mode needs MongoDB or API keys.
+
+## Live web checks
+
+1. Click **Live web**, **Try benchmark guide**, then **Search**. Expect a result from hack.produck.dev. Select **Outline** and open a practice prompt. Check the citation against the original page.
+2. Switch **Public page** to **Page + links**. Search again to rank the starting page and up to six same-origin links. Inaccessible links may be skipped.
+3. Use **Search endpoint** with a public GET search URL. The API sets the q parameter and accepts HTML anchors, JSON result arrays, or objects with results or items arrays. Only same-origin links are fetched. Confirm source.search_url in the API explorer.
+4. Try http://127.0.0.1/ in Public page mode. Expect an explicit rejection. Try a login-only page or an unsupported file and check the error state.
+5. Return to **Atlas collection** and run the original smoke cases below. History only stores sample searches. Do not supply secrets or signed URLs. Queries in endpoint mode go to the selected website.
+
+The live reader handles static HTML and UTF-8 text on standard HTTP(S) ports. JavaScript rendering, private sessions, PDFs and general web indexing are outside this module. A source may be undated. Date filters exclude unknown dates. The server keeps up to 40 snapshots in memory for five minutes of reuse. Search again to refresh stale evidence. Each download is capped at 1 MB. The live score uses basic metadata and does not verify facts.
 
 ## Start here
 
@@ -42,7 +52,7 @@ For the production build, stop the dev server, run `npm run build` and then `npm
 MODE=check PORT=8787 ENGINE_CMD="node server/index.js" QUERY="Atlas API rate limits" bash /path/to/run-benchmark.sh
 ```
 
-Use local check mode only. This module rejects external benchmark sources and accounts.
+Use local check mode only. To include the live guide in browser tests, set TEST_LIVE=1 before running npm run test:browser. Account access remains unsupported.
 
 Trust is a category-based score. Token savings compare one slice's text with the full indexed text using cl100k_base. They exclude JSON overhead and earlier calls. Timings cover the latest browser operation.
 

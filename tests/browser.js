@@ -35,6 +35,44 @@ try {
     await button("/open").click();
     assert.match(await page.locator("dialog pre").innerText(), /slice_id/);
     await button("Close").click();
+    await button("Live web").click();
+    await page.getByLabel("Public URL").fill("http://127.0.0.1/");
+    await page.getByLabel("Search query").fill("Test");
+    await button("Search").click();
+    await page.getByText(/Only public internet addresses/).waitFor();
+    if (process.env.TEST_LIVE === "1") {
+      await button("Try benchmark guide").click();
+      await button("Search").click();
+      await page.locator("article blockquote").waitFor();
+      assert.match(
+        await page.locator("article h2").innerText(),
+        /Flame benchmark guide/,
+      );
+      await page.screenshot({
+        path: ".local/live-" + width + ".png",
+        fullPage: true,
+      });
+      await button("Outline").click();
+      await page
+        .locator(".slice")
+        .filter({ hasText: "Submission checklist" })
+        .first()
+        .click();
+      assert.match(
+        await page.locator("blockquote").innerText(),
+        /repo|video|final/i,
+      );
+      await button("Outline").click();
+      await page.locator(".slice").filter({ hasText: "A2-05" }).first().click();
+      assert.match(await page.locator("blockquote").innerText(), /Rafiyev/);
+      assert.doesNotMatch(
+        await page.locator(".savings").innerText(),
+        /100% fewer/,
+      );
+      assert.ok(
+        await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+      );
+    }
     assert.deepEqual(errors, []);
     console.log("Passed browser checks at " + width + "px");
   }

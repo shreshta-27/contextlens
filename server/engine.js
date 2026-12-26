@@ -11,7 +11,7 @@ const stop = new Set(
     " ",
   ),
 );
-function terms(text) {
+export function terms(text) {
   return (
     text
       .toLowerCase()
@@ -25,14 +25,12 @@ function matches(query, text) {
   return query.filter((word) => bag.has(word)).length;
 }
 
-function extract(doc) {
-  const $ = load(doc.html);
-  const warnings = [];
+export function extract(doc, $ = load(doc.html), warnings = []) {
   const hidden = $('script,style,[hidden],[aria-hidden="true"]');
   if (hidden.length)
     warnings.push({
       code: "injection",
-      detail: "Hidden content was excluded from this sample.",
+      detail: "Hidden content was excluded from this page.",
     });
   hidden.remove();
   if (doc.type === "archive")
@@ -54,13 +52,31 @@ function extract(doc) {
     if (body.length) add("section", heading, body.join("\n"));
     body = [];
   }
-  $("h2,p,table").each((_, element) => {
-    const node = $(element);
-    if (element.name === "h2") {
-      flush();
-      heading = clean(node.text());
+  $("h1,h2,h3,h4,h5,h6,p,li,pre,dt,dd,table,blockquote").each((_, element) => {
+    if (slices.length >= 400) {
+      warnings.push({
+        code: "partial",
+        detail: "Large document. Only the first 400 sections were indexed.",
+      });
+      return false;
     }
-    if (element.name === "p") body.push(clean(node.text()));
+    const node = $(element);
+    if (node.parents("table,li,pre,blockquote,dd").length) return;
+    if (/^h[1-6]$/.test(element.name)) {
+      flush();
+      heading = clean(node.text()).slice(0, 140) || doc.title;
+    }
+    if (["p", "li", "pre", "dt", "dd", "blockquote"].includes(element.name)) {
+      const value =
+        element.name === "pre" ? node.text().trim() : clean(node.text());
+      if (!value) return;
+      if (body.length && body.join(" ").length + value.length > 1100) flush();
+      if (value.length > 6000) {
+        flush();
+        for (const part of value.match(/[\s\S]{1,6000}/gu))
+          add("section", heading, part);
+      } else body.push(value);
+    }
     if (element.name === "table") {
       flush();
       const rows = node
@@ -73,11 +89,12 @@ function extract(doc) {
             .map((cell) => clean($(cell).text()))
             .join(" | "),
         );
-      add(
-        "table",
-        clean(node.find("caption").text()) || heading,
-        rows.join("\n"),
-      );
+      if (rows.length)
+        add(
+          "table",
+          clean(node.find("caption").text()).slice(0, 140) || heading,
+          rows.join("\n"),
+        );
     }
   });
   flush();
@@ -85,7 +102,7 @@ function extract(doc) {
   return { ...doc, warnings, slices, text, fullTokens: count(text) };
 }
 
-export const documents = collection.map(extract);
+export const documents = collection.map((doc) => extract(doc));
 export function find({ query, role, freshness }, base, now = Date.now()) {
   const words = [...new Set(terms(query))];
   const candidates = [];

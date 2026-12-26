@@ -1,15 +1,25 @@
 import express from "express";
 import { z } from "zod";
 import { documents, find, outline } from "./engine.js";
+import { createLiveReader } from "./web/live.js";
+import { RetrievalError } from "./web/transport.js";
 
 const query = z.string().trim().min(1).max(2000);
-const url = z.string().url();
+const url = z.string().max(3000).url();
 const contract = z.literal("agent-search/1");
 const schemas = {
   find: z.object({
     contract,
     query,
     role: z.string().max(64).nullable(),
+    source: z
+      .union([
+        z.object({ search_url: url }).strict(),
+        z
+          .object({ page_url: url, follow_links: z.boolean().optional() })
+          .strict(),
+      ])
+      .optional(),
     freshness: z
       .object({ max_age_days: z.number().int().positive() })
       .nullable(),
@@ -17,7 +27,7 @@ const schemas = {
   inspect: z.object({ contract, url, query }),
   open: z.object({ contract, url, slice_id: z.string().min(1).max(200) }),
 };
-export function createApp(port = 8787) {
+export function createApp(port = 8787, live = createLiveReader()) {
   const app = express();
   const base = "http://127.0.0.1:" + port;
   const fail = (res, status, code, message) =>
@@ -65,13 +75,13 @@ export function createApp(port = 8787) {
       );
   });
   for (const [name, schema] of Object.entries(schemas)) {
-    app.post("/" + name, (req, res) => {
-      if (req.body?.account || req.body?.source)
+    app.post("/" + name, async (req, res) => {
+      if (req.body?.account)
         return fail(
           res,
           400,
           "unsupported",
-          "Remote sources and account access are unavailable in sample mode.",
+          "Account access is unavailable. Use a public page.",
         );
       const parsed = schema.safeParse(req.body);
       if (!parsed.success)
@@ -82,32 +92,54 @@ export function createApp(port = 8787) {
           "Invalid agent-search/1 request for /" + name + ".",
         );
       const data = parsed.data;
-      if (name === "find") return res.json({ results: find(data, base) });
-      const doc = documents.find((d) => base + "/sources/" + d.id === data.url);
+      if (name === "find")
+        return res.json({
+          results: data.source ? await live.find(data) : find(data, base),
+        });
+      const doc =
+        documents.find((d) => base + "/sources/" + d.id === data.url) ??
+        (name === "inspect"
+          ? await live.inspect(data.url)
+          : live.cached(data.url));
       if (!doc)
         return fail(
           res,
           404,
           "not_found",
-          "Source is outside the sample collection.",
+          "Source unavailable or expired. Inspect the URL again.",
         );
       const { date, warnings } = doc;
       if (name === "inspect") {
         res.set("X-Document-Tokens", String(doc.fullTokens));
-        return res.json({ outline: outline(doc, data.query), warnings });
+        const list = outline(doc, data.query).slice(0, 200);
+        while (
+          Buffer.byteLength(JSON.stringify({ outline: list, warnings })) > 65536
+        )
+          list.pop();
+        return res.json({ outline: list, warnings });
       }
       const slice = doc.slices.find((s) => s.slice_id === data.slice_id);
       if (!slice)
         return fail(res, 404, "not_found", "No such slice for this document.");
       const { slice_id, kind, content } = slice;
-      return res.json({ slice_id, kind, content, date, warnings });
+      const result = { slice_id, kind, content, date, warnings };
+      if (Buffer.byteLength(JSON.stringify(result)) > 262144)
+        return fail(
+          res,
+          422,
+          "unsupported",
+          "The slice exceeds the response size limit.",
+        );
+      return res.json(result);
     });
   }
   app.use(express.static("dist"));
   app.use((err, req, res, next) =>
-    err.status && err.status < 500
-      ? fail(res, err.status, "unsupported", "Invalid request body.")
-      : fail(res, 500, "internal", "Unable to process request."),
+    err instanceof RetrievalError
+      ? fail(res, err.status, err.code, err.message)
+      : err.status && err.status < 500
+        ? fail(res, err.status, "unsupported", "Invalid request body.")
+        : fail(res, 500, "internal", "Unable to process request."),
   );
   return app;
 }

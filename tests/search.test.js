@@ -62,7 +62,10 @@ test("filters by age at a fixed reference date", () => {
 });
 test("hidden content stays out of search, outline and returned text", async () => {
   assert.deepEqual((await search("ignore")).body.results, []);
-  assert.deepEqual((await search("recommend")).body.results.map(r=>r.url), [url("security")]);
+  assert.deepEqual(
+    (await search("recommend")).body.results.map((r) => r.url),
+    [url("security")],
+  );
   const source = url("retries");
   const { body } = await post("inspect", { url: source, query: "429" });
   assert.equal(body.warnings[0].code, "injection");
@@ -84,7 +87,7 @@ test("rejects mismatched IDs and unknown sources", async () => {
     404,
   );
   assert.equal(result.body.error.code, "not_found");
-  await post("inspect", { url: "https://example.org", query: "example" }, 404);
+  await post("open", { url: "https://example.org", slice_id: "missing" }, 404);
 });
 test("reports empty queries and unsupported access explicitly", async () => {
   await post("find", { query: " ", role: null, freshness: null }, 400);
@@ -104,7 +107,7 @@ test("reports empty queries and unsupported access explicitly", async () => {
       query: "Atlas",
       role: null,
       freshness: null,
-      source: { search_url: "https://example.org" },
+      source: { search_url: "invalid" },
     },
     400,
   );
