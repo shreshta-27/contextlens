@@ -177,7 +177,7 @@ export async function traverseCitations({
       try {
         const child = await readPage(url);
         if (!deadline.aborted) {
-          extraDocs.push(parseDoc(child));
+          extraDocs.push(await parseDoc(child));
         }
       } catch {
         /* ignore dead or blocked secondary citations */

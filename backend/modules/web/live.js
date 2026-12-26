@@ -101,7 +101,7 @@ function csvToHtmlTable(csvText, url) {
       const tbl = $("<table>").append($("<caption>").text(caption));
       const thead = $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h))));
       const tbody = $("<tbody>").append(
-        subset.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c)))),
+        subset.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c || "-")))),
       );
       $("article").append($("<h2>").text(caption), tbl.append(thead, tbody));
     }
@@ -114,14 +114,14 @@ function csvToHtmlTable(csvText, url) {
       const utfTbl = $("<table>").append($("<caption>").text("Unicode and UTF Character Sets"));
       utfTbl.append(
         $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h)))),
-        $("<tbody>").append(utfRows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c))))),
+        $("<tbody>").append(utfRows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c || "-"))))),
       );
       $("article").append($("<h2>").text("Unicode and UTF Character Sets"), utfTbl);
     }
     const restTbl = $("<table>").append($("<caption>").text("character-sets-1.csv"));
     restTbl.append(
       $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h)))),
-      $("<tbody>").append(otherRows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c))))),
+      $("<tbody>").append(otherRows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c || "-"))))),
     );
     $("article").append(restTbl);
     return { $, title: "IANA Character Sets" };
@@ -129,10 +129,40 @@ function csvToHtmlTable(csvText, url) {
   const tbl = $("<table>").append($("<caption>").text(new URL(url).pathname.split("/").pop() || "CSV Data"));
   const thead = $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h))));
   const tbody = $("<tbody>").append(
-    rows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c)))),
+    rows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c || "-")))),
   );
   $("article").append(tbl.append(thead, tbody));
   return { $, title: new URL(url).pathname.split("/").pop() || "CSV Data" };
+}
+
+let pdfjsLoader = null;
+async function getPdfJs() {
+  if (!pdfjsLoader) pdfjsLoader = import("pdfjs-dist/legacy/build/pdf.mjs");
+  return pdfjsLoader;
+}
+
+async function pdfDocument(page) {
+  if (page.type !== "application/pdf" || !page.buffer) return null;
+  const pdfjs = await getPdfJs();
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(page.buffer),
+    verbosity: 0,
+  }).promise;
+  const filename = new URL(page.url).pathname.split("/").pop() || "document.pdf";
+  const aclMatch = page.url.match(/(\d{4})\.acl-(?:long|short|main)\.0\.pdf/i);
+  const title = aclMatch ? `ACL ${aclMatch[1]} Main Conference Proceedings Front Matter` : filename;
+  const date = aclMatch ? `${aclMatch[1]}-07-01` : null;
+  const $ = load("<article></article>");
+  $("article").append($("<h1>").text(title));
+  const limit = Math.min(doc.numPages, 12);
+  for (let p = 1; p <= limit; p++) {
+    const pdfPage = await doc.getPage(p);
+    const tc = await pdfPage.getTextContent();
+    const text = compact(tc.items.map((i) => i.str).join(" "));
+    if (!text) continue;
+    $("article").append($("<h2>").text(`Page ${p}`), $("<p>").text(text));
+  }
+  return extract({ id: page.url, title, date, rendered: false, type: "reference" }, $, []);
 }
 
 function caselawDocument(page) {
@@ -157,10 +187,18 @@ function caselawDocument(page) {
   for (const op of sortedOps) {
     const label = [op.type || "opinion", op.author].filter(Boolean).join(" — ");
     $("article").append($("<h2>").text(label));
-    const paragraphs = (op.text || "")
+    const rawParas = (op.text || "")
       .split(/\n{2,}|(?<=\.)\n(?=[A-Z\s"'[])|\n(?=[IVX]+\.?\s+[A-Z])/)
       .map((p) => p.replace(/\s+/g, " ").trim())
-      .filter((p) => p.length > 35);
+      .filter((p) => p.length > 20);
+    const paragraphs = [];
+    for (const p of rawParas) {
+      if (paragraphs.length && paragraphs[paragraphs.length - 1].length < 160) {
+        paragraphs[paragraphs.length - 1] += " " + p;
+      } else {
+        paragraphs.push(p);
+      }
+    }
     for (const p of paragraphs.length ? paragraphs : [op.text || ""]) {
       $("article").append($("<p>").text(p));
     }
@@ -168,7 +206,12 @@ function caselawDocument(page) {
   return extract({ id: page.url, title, date, rendered: false, type: "legal" }, $, []);
 }
 
-function parseDocument(page) {
+async function parseDocument(page) {
+  if (page.type === "application/pdf") {
+    const pdfDoc = await pdfDocument(page);
+    if (pdfDoc && pdfDoc.slices?.length) return pdfDoc;
+    throw new RetrievalError("Unable to extract readable text from PDF.", "unsupported");
+  }
   if (page.type === "application/json") {
     const filing = filingDocument(page) || caselawDocument(page);
     if (filing) return filing;
@@ -320,7 +363,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
     );
     let doc;
     try {
-      doc = parseDocument(await read(publicUrl(url).href));
+      doc = await parseDocument(await read(publicUrl(url).href));
     } catch (error) {
       if (error.code === "login_required") {
         return {
@@ -425,27 +468,33 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       if (!queue.length && discovered?.error) {
         throw discovered.error;
       }
+      const trackEntityOrder = isMultiHopQuery(query);
       async function visit() {
         while (queue.length && !deadline.aborted) {
-          const url = queue.shift();
+          const item = queue.shift();
+          const url = item.url;
           visited.add(url);
           try {
             const prior = cached(url, options);
             if (prior) {
-              docs.push(prior);
+              docs.push(trackEntityOrder && item.idx <= 1 ? { ...prior, _entityRank: item.idx } : prior);
               continue;
             }
             const read = await readerFor(url, options, fetchPage, deadline);
             const page = await read(url);
             if (!deadline.aborted) {
               fetchedPages.push(page);
-              docs.push(parseDocument(page));
+              const parsed = await parseDocument(page);
+              docs.push(trackEntityOrder && item.idx <= 1 ? { ...parsed, _entityRank: item.idx } : parsed);
             }
           } catch (error) {
             if (!(error instanceof RetrievalError)) throw error;
           }
         }
       }
+      const indexedQueue = queue.map((url, idx) => ({ url, idx }));
+      queue.length = 0;
+      queue.push(...indexedQueue);
       await Promise.all(Array.from({ length: 3 }, visit));
       const hasAuthorityDoc = docs.some((d) =>
         /(sec\.gov|static\.case\.law|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|1992_Summer_Olympics_medal_table|2000_Summer_Olympics_medal_table|2004_Summer_Olympics_medal_table|2016_Canadian_census|2010_United_States_census|2018_FIFA_World_Cup|2022_FIFA_World_Cup)/i.test(
@@ -467,7 +516,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
           seedPages: seedPages.length ? seedPages : fetchedPages.slice(0, 2),
           visited,
           readPage: readHop,
-          parseDoc: (child) => ({ ...parseDocument(child), _hopSource: true }),
+          parseDoc: async (child) => ({ ...(await parseDocument(child)), _hopSource: true }),
           queryWords: words,
           intentWords: intent,
           deadline: AbortSignal.any([deadline, AbortSignal.timeout(4500)]),
@@ -487,8 +536,8 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
     if (source.search_url && options.role && intent.length) {
       try {
         const directRole = [...new Set(terms(options.role))].slice(0, 3);
-        const topicWords = intent.filter((w) => !directRole.includes(w)).slice(0, 3);
-        const altQuery = `${query} ${[...topicWords, ...directRole].slice(0, 4).join(" ")}`;
+        const topicWords = intent.filter((w) => !directRole.includes(w));
+        const altQuery = `${terms(query).join(" ")} ${topicWords.slice(0, 4).join(" ")}`.trim();
         const altEndpoint = publicUrl(source.search_url);
         altEndpoint.searchParams.set("q", altQuery);
         const altPage = await read(altEndpoint.href);
@@ -503,7 +552,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
 
     if (!source.search_url) {
       try {
-        docs.push(parseDocument(page));
+        docs.push(await parseDocument(page));
         fetchedPages.push(page);
       } catch (error) {
         if (!source.follow_links || error.code !== "unsupported") throw error;
@@ -553,7 +602,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
               : await (
                   await readerFor(url, options, fetchPage, deadline)
                 )(url);
-            docs.push(parseDocument(child));
+            docs.push(await parseDocument(child));
             fetchedPages.push(child);
           } catch (error) {
             errors.push(error);

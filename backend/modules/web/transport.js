@@ -150,14 +150,16 @@ async function download(url, signal, { jar, post, resource }) {
         "text/csv",
         "text/xml",
         "application/xml",
+        "application/pdf",
       ].includes(type)
     )
       throw new RetrievalError(
-        "This reader supports HTML, CSV, and plain text. Search endpoints can also return JSON.",
+        "This reader supports HTML, PDF, CSV, and plain text. Search endpoints can also return JSON.",
         "unsupported",
       );
     const chunks = [];
     let total = 0;
+    const isPdf = type === "application/pdf";
     const partialCap = url.hostname === "aclanthology.org" && url.pathname.startsWith("/events/") ? 700_000 : 0;
     for await (const chunk of response) {
       total += chunk.length;
@@ -179,7 +181,8 @@ async function download(url, signal, { jar, post, resource }) {
     else if (enc === "br") buffer = brotliDecompressSync(buffer);
     return {
       type,
-      body: buffer.toString("utf8"),
+      body: isPdf ? "" : buffer.toString("utf8"),
+      buffer: isPdf ? buffer : undefined,
       url: url.href,
     };
   } finally {
@@ -188,7 +191,8 @@ async function download(url, signal, { jar, post, resource }) {
 }
 
 export async function retrieve(value, deadline, origin, options = {}) {
-  const signal = AbortSignal.any([deadline, AbortSignal.timeout(7500)]);
+  const isSlowSource = /\.pdf(?:$|\?)|aclanthology\.org/i.test(value || "");
+  const signal = AbortSignal.any([deadline, AbortSignal.timeout(isSlowSource ? 12500 : 7500)]);
   try {
     let url = publicUrl(value);
     let post = options.post;

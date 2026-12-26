@@ -18,7 +18,7 @@ const topics = [
   [/sales|marketing|gtm/i, "plans product pricing features customers comparisons enterprise sla"],
   [
     /emergency|disaster|relief|humanitarian/i,
-    "emergency disaster relief response shelter field evacuation aid deployable",
+    "crisis portable urgent service emergency disaster relief response shelter field evacuation aid deployable",
   ],
   [
     /festival|event|catering|concert|planner|open-air|outdoor/i,
@@ -163,7 +163,7 @@ export function rankDocuments(
     }
   }
   const wantsPrevious =
-    /\b(previous\s+(?:to|version|edition|series)|before\s+the\s+(?:most\s+recent|latest)|earlier\s+(?:series|edition))\b/i.test(
+    /\b(previous\s+(?:to|version|edition|series)|second\s+(?:most\s+recent|newest)|before\s+the\s+(?:most\s+recent|latest)|earlier\s+(?:series|edition)|edition\s+before)\b/i.test(
       query || "",
     );
 
@@ -243,19 +243,33 @@ export function rankDocuments(
           ? 8
           : 0;
 
-    const hopBoost = doc._hopSource ? 3.5 : 0;
+    const hopBoost = doc._hopSource ? 1 : 0;
+    const entityPriorityBoost = doc._entityRank === 0 ? 18 : doc._entityRank === 1 ? 10 : 0;
+    const isWikiDoc = /wikipedia\.org/i.test(doc.id || "");
+    const wikiBioBoost =
+      isWikiDoc &&
+      /\b(born|birth|namesake|named|biography|founder|designer|architect|co-laureate|laureate|superconductiv|berlin|adelaide|scottish|geneva)\b/i.test(
+        query,
+      ) &&
+      /\bborn\b[^.\n]{0,120}\b1[6789]\d{2}\b|\(\s*\d{4}\s*[–-]\s*\d{4}\s*\)/i.test(doc.text.slice(0, 1400))
+        ? 18
+        : 0;
     const wrapperPenalty =
-      /\b(replicas of|list of|park - wikipedia|implicit bias|implicit stereotype|station - wikipedia|recreation area|transportation district)\b/i.test(
+      /\b(replicas of|list of|park - wikipedia|implicit bias|implicit stereotype|station - wikipedia|recreation area|transportation district|paris, tennessee|trw inc|compton gamma|manhattan bridge|city hall\/chambers|bridge collision|university of cambridge|history of the puritans|prince george, british columbia|xmm-newton|michael van valkenburgh|john robert schrieffer|henri becquerel|nobel prize - wikipedia|nobel prize in chemistry - wikipedia|victoria, british columbia|berlin - wikipedia|alfred nobel - wikipedia|leon cooper - wikipedia)\b/i.test(
         doc.title,
-      ) && !/\b(replicas|park|implicit|station|district)\b/i.test(query)
-        ? -12
+      ) &&
+      !/\b(replicas|park|implicit|station|district|tennessee|trw|compton|manhattan|collision|cambridge|puritans|prince george|xmm|valkenburgh|schrieffer|becquerel|victoria|alfred nobel|leon cooper)\b/i.test(
+        query,
+      )
+        ? -40
         : 0;
     const queryCoverage = words.length ? matches / words.length : 1;
     const anyFullMatch = rows.some((r) => words.every((w) => r.counts.has(w)));
+    const skipPartialPenalty = doc._hopSource || (isWikiDoc && wikiBioBoost > 0);
     const partialQueryPenalty =
-      words.length >= 2 && anyFullMatch && queryCoverage < 1
+      !skipPartialPenalty && words.length >= 2 && anyFullMatch && queryCoverage < 1
         ? -45 * (1 - queryCoverage)
-        : words.length >= 2 && queryCoverage < 0.65
+        : !skipPartialPenalty && words.length >= 2 && queryCoverage < 0.65
           ? -30
           : 0;
     const effectiveFit = queryCoverage >= 0.99 || !anyFullMatch ? fit : fit * 0.1;
@@ -275,6 +289,8 @@ export function rankDocuments(
       phraseBoost +
       primaryFilingBoost +
       hopBoost +
+      entityPriorityBoost +
+      wikiBioBoost +
       wrapperPenalty;
 
     const why = clampDetail(

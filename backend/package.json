@@ -12,17 +12,18 @@
     "dev:all": "concurrently -k \"npm run dev\" \"npm --prefix ../frontend run dev\""
   },
   "dependencies": {
-    "express": "^5.1.0",
-    "zod": "^4.1.0",
     "cheerio": "^1.1.2",
+    "express": "^5.1.0",
     "ipaddr.js": "^2.5.0",
     "js-tiktoken": "^1.0.21",
+    "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.56.0",
-    "tough-cookie": "^6.1.1"
+    "tough-cookie": "^6.1.1",
+    "zod": "^4.1.0"
   },
   "devDependencies": {
-    "supertest": "^7.1.4",
     "concurrently": "^9.2.1",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "supertest": "^7.1.4"
   }
 }

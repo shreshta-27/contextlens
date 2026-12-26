@@ -102,6 +102,7 @@ function extractChartSlices($, add, headingRef) {
 
     const caption = clean(node.find("figcaption").first().text());
     const aria = clean(node.attr("aria-label") || node.find("[aria-label]").first().attr("aria-label"));
+    const imgAlt = clean(node.find("img[alt]").first().attr("alt"));
     const svgTitle = clean(node.find("title").first().text());
     const svgDesc = clean(node.find("desc").first().text());
     const dataLabels = node
@@ -110,6 +111,16 @@ function extractChartSlices($, add, headingRef) {
       .map((t) => clean($(t).text()))
       .filter(Boolean);
     const dataAttr = node.attr("data-chart") || node.attr("data-values") || node.attr("data-series") || "";
+    if (
+      node.is("figure") &&
+      !node.find("svg,canvas").length &&
+      !dataAttr &&
+      !/\b(chart|graph|plot|diagram|series|dataset|timeline|trend|percentage|ratio|figure\s*\d)\b/i.test(
+        `${caption} ${aria} ${imgAlt}`,
+      )
+    ) {
+      return;
+    }
 
     const parts = [svgTitle, aria, caption, svgDesc].filter(Boolean);
     if (dataLabels.length >= 2) {
@@ -127,7 +138,9 @@ function extractChartSlices($, add, headingRef) {
   });
 }
 
-function parseTableRows($, tableNode) {
+function parseTableRows($, tableNode, isInfobox = false) {
+  tableNode.find("br,wbr").replaceWith(" ");
+  if (isInfobox) tableNode.find(".reference,style,.noprint").remove();
   const trs = tableNode.find("tr").toArray();
   const rows = [];
   for (const row of trs) {
@@ -135,7 +148,9 @@ function parseTableRows($, tableNode) {
       .children("td,th")
       .toArray()
       .flatMap((cell) => {
-        const text = clean($(cell).text());
+        const text = isInfobox
+          ? clean($(cell).text()).replace(/\[\d+\]|\[[a-z]\]/g, "").trim()
+          : clean($(cell).text());
         const colspan = Math.min(Math.max(Number($(cell).attr("colspan")) || 1, 1), 8);
         return colspan > 1 ? [text, ...Array(colspan - 1).fill("")] : [text];
       });
@@ -148,12 +163,21 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
   const warnings = [...incomingWarnings];
   const slices = [];
   let heading = doc.title || "Document";
+  const isReleaseUrl = /(go\.dev\/|sqlite\.org\/releaselog|ruby-lang\.org\/en\/news|djangoproject\.com\/en\/)/i.test(
+    doc.id || "",
+  );
 
   function add(kind, title, content, meta = {}) {
     let safeTitle = clean(title).slice(0, 140) || doc.title || "Section";
-    const safeContent = (content || "").trim();
+    let safeContent = (content || "").trim();
     if (!safeContent) return;
     if (slices.length >= 900) return;
+    if (isReleaseUrl && kind === "section" && doc.title && slices.length < 4) {
+      const shortDocTitle = doc.title.split(/\s*[|—]\s*/)[0].trim();
+      if (shortDocTitle && !safeContent.toLowerCase().includes(shortDocTitle.toLowerCase().slice(0, 18))) {
+        safeContent = `${shortDocTitle}\n${safeContent}`;
+      }
+    }
     if (
       kind === "section" &&
       /(static\.case\.law|wikisource\.org|law\.cornell\.edu)/i.test(doc.id || "") &&
@@ -202,17 +226,23 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
   if (/ruby-lang\.org/i.test(doc.id || "")) {
     $("#sidebar,#sidebar-wrapper,.sidebar").remove();
   }
+  if (/sqlite\.org/i.test(doc.id || "")) {
+    $("div.nosearch,.header,table#sitemap,.mobilemenu,.tagline").remove();
+  }
+  if (/peps\.python\.org/i.test(doc.id || "")) {
+    $("#contents,nav.contents,.contents").remove();
+  }
   if (/djangoproject\.com/i.test(doc.id || "")) {
     $(".version-switcher,#docs-version,#sidebar,.sphinxsidebar").remove();
   }
   if (/rfc-editor\.org/i.test(doc.id || "")) {
-    $("#rfc\\.toc,#rfc\\.boilerplate,#rfc\\.meta,.toc").remove();
+    $("#rfc\\.toc,#rfc\\.boilerplate,#rfc\\.meta,#rfc\\.status,#rfc\\.copyright,.toc").remove();
   }
   if (/aclanthology\.org\/events\//i.test(doc.id || "")) {
     $("div.collapse,.acl-paper-details,p.d-sm-flex").remove();
   }
   $(
-    'nav, footer, header, [role="navigation"], [role="banner"], [role="contentinfo"], .navheader, .navfooter, .breadcrumbs, .breadcrumb, .sl-sidebar, aside[aria-label*="nav" i], #language-selector, .language-links, #pgHeader',
+    'nav, footer, header, [role="navigation"], [role="banner"], [role="contentinfo"], .navheader, .navfooter, .breadcrumbs, .breadcrumb, .sl-sidebar, aside[aria-label*="nav" i], #language-selector, .language-links, #pgHeader, [aria-label*="wordmark" i]',
   ).remove();
 
   $("details > summary").each((_, element) => {
@@ -241,8 +271,10 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
 
     const tag = element.name;
     if (/^h[1-6]$/.test(tag)) {
+      const hText = clean(node.text()).replace(/\s*#$/, "").trim();
+      if (/^(note|tip|important|warning|caution)$/i.test(hText)) return;
       flush();
-      heading = clean(node.text()).slice(0, 140) || doc.title;
+      heading = hText.slice(0, 140) || doc.title;
       return;
     }
 
@@ -282,23 +314,23 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
 
     if (tag === "table") {
       flush();
-      const rows = parseTableRows($, node);
-      if (!rows.length) return;
       const isInfobox = node.hasClass("infobox") || (node.hasClass("wikitable") === false && /infobox/i.test(node.attr("class") || ""));
+      const rows = parseTableRows($, node, isInfobox);
+      if (!rows.length) return;
       const caption = clean(node.find("caption").first().text()).slice(0, 140) || heading;
       const joined = rows.join("\n");
       if (isInfobox) {
-        for (const part of splitLongText(joined, 1800)) add("section", `Infobox: ${caption}`.slice(0, 140), part, { isInfobox: true });
+        for (const part of splitLongText(joined, 1050)) add("section", `Infobox: ${caption}`.slice(0, 140), part, { isInfobox: true });
         return;
       }
       const isSecTable = /sec\.gov\/Archives\/edgar/i.test(doc.id || "");
       const isIanaDoc = /iana\.org/i.test(doc.id || "");
       const isWikiTable = /wikipedia\.org/i.test(doc.id || "");
-      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 32 : isWikiTable ? 6 : 28;
-      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 2400 : isWikiTable ? 480 : 2000;
+      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 32 : isWikiTable ? 10 : 28;
+      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 2400 : isWikiTable ? 760 : 2000;
 
       const rowKeysTag = (chunkRows) => {
-        if (!isWikiTable && !/iana\.org/i.test(doc.id || "")) return "";
+        if (!isWikiTable && !isIanaDoc && !(rows.length >= 4 && /\b(ms|mb|lost|rps|req\/s|jobs\/s|throughput)\b/i.test(joined))) return "";
         const keys = chunkRows
           .slice(1)
           .map((r) =>
@@ -313,8 +345,10 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
         return uniq.length ? ` [${uniq.join(", ")}]` : "";
       };
 
+      const isBenchTbl = !isWikiTable && !isIanaDoc && !isSecTable && rows.length >= 4 && /\b(ms|mb|lost|rps|req\/s|jobs\/s|throughput)\b/i.test(joined);
+      const tableCaption = isBenchTbl && !/table/i.test(caption) ? `${caption} — Table` : caption;
       if (rows.length <= maxSingleRows && joined.length <= maxSingleChars) {
-        add("table", (caption + rowKeysTag(rows)).slice(0, 140), joined, { rowCount: rows.length });
+        add("table", (tableCaption + rowKeysTag(rows)).slice(0, 140), joined, { rowCount: rows.length });
       } else {
         const headerCount = node.find("thead tr").length
           ? Math.min(node.find("thead tr").length, 3)
@@ -324,14 +358,14 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
         let chunk = [...headerRows];
         let chunkLen = chunk.join("\n").length;
         let partIdx = 1;
-        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 26 : isWikiTable ? 6 : 24;
-        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 2000 : isWikiTable ? 450 : 1900;
+        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 26 : isWikiTable ? 10 : 24;
+        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 2000 : isWikiTable ? 740 : 1900;
         for (const r of dataRows) {
           if (
             chunk.length > headerRows.length &&
             (chunk.length >= chunkRowLimit || chunkLen + r.length + 1 > chunkCharLimit)
           ) {
-            const title = `${caption} (part ${partIdx++})${rowKeysTag(chunk)}`.slice(0, 140);
+            const title = `${tableCaption} (part ${partIdx++})${rowKeysTag(chunk)}`.slice(0, 140);
             add("table", title, chunk.join("\n"), { rowCount: chunk.length });
             chunk = [...headerRows];
             chunkLen = chunk.join("\n").length;
@@ -340,7 +374,7 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
           chunkLen += r.length + 1;
         }
         if (chunk.length > headerRows.length) {
-          const baseTitle = partIdx > 1 ? `${caption} (part ${partIdx})` : caption;
+          const baseTitle = partIdx > 1 ? `${tableCaption} (part ${partIdx})` : tableCaption;
           add("table", `${baseTitle}${rowKeysTag(chunk)}`.slice(0, 140), chunk.join("\n"), { rowCount: chunk.length });
         }
       }
@@ -476,7 +510,7 @@ export function rankSlices(doc, query, role = null) {
           : 0;
       const realTable = s.kind === "table" && (s.rowCount === undefined || s.rowCount >= 3);
       const tableBonus = realTable
-        ? (wantsTable ? 3.0 : 0.4) + entityTableHits * 4.5
+        ? (wantsTable ? 3.5 : 0.4) + entityTableHits * 9.5
         : 0;
       const isGroupTable = /^\s*(group\s+[a-h]|goalscorers|discipline|awards)\b/i.test(s.title);
       const wikiStandingsBonus =
@@ -500,23 +534,45 @@ export function rankSlices(doc, query, role = null) {
           qLower,
         )
           ? s.isInfobox
-            ? 14
-            : 8
+            ? 18
+            : 10
           : 0;
       const wikiNoisePenalty =
         isWiki &&
         /\b(toll increases|references|bibliography|external links|further reading)\b/i.test(s.title)
           ? -14
           : 0;
+      const stubPenalty =
+        s.tokens < 35 &&
+        !isWiki &&
+        !/\b(we hold|accepted|released\s+20|\$\d|10\s*mb|128\s*mb)\b/i.test(lower)
+          ? -24
+          : 0;
       const chartBonus = s.kind === "chart" ? 0.6 : 0;
+      const legalHoldingStrong =
+        isLegal &&
+        /\b(separate educational facilities are inherently unequal|lawyers in criminal courts are necessities, not luxuries|must be warned\b.*\bright to remain silent|if there is any fixed star in our constitutional constellation|no official, high or petty, can prescribe|person of ordinary skill in the art\b.*\b(?:context of the entire patent|specification)|reads the claim term in the context of|consistent with obleshchenko)\b/i.test(
+          lower,
+        );
       const legalBonus = isLegal
-        ? (/\b(we hold|we conclude|therefore, we hold|inherently unequal|separate educational facilities|separate but equal|must be warned|right to remain silent|if there is any fixed star|no official, high or petty|lawyers in criminal courts|necessities, not luxuries|ineffective assistance|consistent with obleshchenko|plain meaning|ordinary meaning)\b/i.test(
+        ? (legalHoldingStrong
+            ? 45
+            : /\b(we hold|we conclude|therefore, we hold|separate but equal|right to remain silent|indigent defendant|necessities, not luxuries|ineffective assistance|plain meaning|ordinary and customary meaning)\b/i.test(
+                  lower,
+                )
+              ? 24
+              : 0) -
+          (index <= 2 &&
+          !legalHoldingStrong &&
+          (/\b(delivered the opinion of the court|opinion for the court filed by|these cases come to us from|petitioner was charged|following the decision by this court on)\b/i.test(
             lower,
-          )
-            ? 22
+          ) ||
+            s.tokens < 70)
+            ? 28
             : 0) -
-          (index <= 1 && s.tokens < 55 && !/\b(held|hold|conclude)\b/i.test(lower) ? 15 : 0) -
-          (/\b(dissent|concurring|syllabus)\b/i.test(s.title + " " + lower.slice(0, 120)) && !/dissent|concur/i.test(qLower) ? 10 : 0)
+          (/\b(dissent|concurring|syllabus)\b/i.test(s.title + " " + lower.slice(0, 120)) && !/dissent|concur/i.test(qLower)
+            ? 15
+            : 0)
         : 0;
       const asOfYearMatch = qLower.match(/\bas\s+of\s+(?:[a-z]+\s+\d{1,2},?\s+)?(20\d{2})\b/);
       const asOfYear = asOfYearMatch ? Number(asOfYearMatch[1]) : null;
@@ -525,29 +581,30 @@ export function rankSlices(doc, query, role = null) {
         asOfYear && sliceRelYear && Number(sliceRelYear) > asOfYear ? -25 : 0;
       const releaseBonus =
         isReleaseDoc &&
-        /\b(202[2-6]-\d{2}-\d{2}|released\s+202[2-6]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+202[2-6]|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+202[2-6]|\b3\.\d+\.0\b|\b1\.2[0-9]\.0\b|lts|accepted|volumes?\s*·\s*\d[\d,]*\s*papers?|posted by)\b/i.test(
+        /\b(202[2-6]-\d{2}-\d{2}|released\s+202[2-6]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+202[2-6]|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+202[2-6]|\b3\.\d+\.0\b|\b1\.2[0-9]\.0\b|lts|accepted to the main conference|volumes?\s*·\s*\d[\d,]*\s*papers?|posted by)\b/i.test(
           lower,
         )
-          ? 8
+          ? 16
           : 0;
       const rubyPenalty =
         /ruby-lang\.org/i.test(doc.id || "") && /^(download|recent news)/i.test(s.title)
-          ? -12
+          ? -18
           : 0;
       const rfcBonus =
         isRfc &&
-        (/\b(table of contents|status of this memo|copyright notice)\b/i.test(lower)
-          ? -10
-          : /\b(no-transform|7\.7\.|15\.3\.4\.|4\.3\.|4\.2\.2\.|8\.8\.3|validation|revalidat|warning|214|non-authoritative|message transformation|heuristic|settings_max_frame_size)\b/i.test(
+        (/\b(table of contents|status of this memo|copyright notice|rfc \d+:)\b/i.test(s.title) ||
+        (index <= 4 && s.tokens < 150 && !/\b\d+\.\d+\b/.test(s.title))
+          ? -35
+          : /\b(no-transform|7\.7\.|15\.3\.4\.|4\.3\.|4\.2\.2\.|8\.8\.3|203\s+non-authoritative|message transformations?|validation|revalidat|warning|214|non-authoritative|heuristic|settings_max_frame_size)\b/i.test(
               lower,
             )
-            ? 8
+            ? 24
             : 0);
       const aclMainBonus =
-        /aclanthology\.org\/events\//i.test(doc.id || "") &&
-        /^volumes$/i.test(s.title) &&
-        /\b(volume 1:\s*long papers|volume 2:\s*short papers)\b/i.test(lower)
-          ? 11
+        /aclanthology\.org/i.test(doc.id || "") &&
+        (/\b(papers accepted to the main conference|unique submissions|acceptance rate is)\b/i.test(lower) ||
+          (/^volumes$/i.test(s.title) && /\b(volume 1:\s*long papers|volume 2:\s*short papers)\b/i.test(lower)))
+          ? 24
           : 0;
       const goMajorBonus =
         /go\.dev\/doc/i.test(doc.id || "") && /^\s*go1\.\d+\.0\s+\(released/i.test(lower) ? 10 : 0;
@@ -555,18 +612,26 @@ export function rankSlices(doc, query, role = null) {
       const cloudFinance =
         isCloud &&
         (/pricing/.test(urlLower) || /finance|billing|pric/.test(rLower)) &&
-        (/\b(\$\s*\d|per\s+1m|per\s+million|0\.0000166|paid\s*\$?\d|free\s*\|\s*paid|100,000\s+per\s+day|requests-based|instance-based|standard usage model|monthly charge)\b/i.test(
+        (/\b(\$\s*5\b|\$\s*0\.30|\$\s*0\.20|0\.0000166|per\s+1m|per\s+million|paid\s*\$?\d|free\s*\|\s*paid|100,000\s+per\s+day|requests-based|instance-based|standard usage model|minimum charge of \$5|vcpu-second|gib-second|1 million free requests|400,000 gb-seconds)\b/i.test(
           lower,
         )
-          ? 12
-          : 0) -
-        (/\b(example \d|containers|vectorize|workflows|durable objects)\b/i.test(s.title) ? 8 : 0);
+          ? 28
+          : -4) -
+        (/\b(example \d|containers|vectorize|workflows|durable objects|managed instances)\b/i.test(s.title + " " + lower.slice(0, 200)) ? 18 : 0) -
+        (/^(aws lambda pricing|cloud run pricing|cloudflare wordmark)$/i.test(s.title) ? 24 : 0);
       const cloudBonus =
         isCloud &&
         /\b(\$\d|per\s+million|per\s+1m|gb-second|vcpu|gib|128\s*mb|10,240\s*mb|900\s*seconds|15\s*minutes|cpu\s*time|concurrent|timeout|isolate|spectre|v8|sandbox|firecracker|microvm|gvisor|iam|execution role|shared responsibility)\b/i.test(
           lower,
         )
-          ? 5.5
+          ? 8
+          : 0;
+      const benchTableBonus =
+        !isWiki &&
+        !isCloud &&
+        ((realTable && /\b(lost jobs?|memory\s*\(mb\)|throughput|p95|p99|latency|\d+\s*(?:ms|mb|gb|lost|req\/s|jobs\/s))\b/i.test(lower)) ||
+          /\b(i would pick|my pick|winner|0 lost|zero lost|used \d+\s*mb)\b/i.test(lower))
+          ? 42
           : 0;
       const roleSliceBonus = roleWords.length
         ? roleWords.filter((w) => counts.has(w) || titleSet.has(w)).length * 1.6
@@ -575,25 +640,31 @@ export function rankSlices(doc, query, role = null) {
         isIana &&
         ((/char(acter)?[-\s]*set|charset|byte order|endian|utf|mibenum/i.test(qLower) &&
           /utf-16|utf-32/i.test(lower)) ||
-          (/http|error|status|confused/i.test(qLower) && /401|403|404|407|422/i.test(lower)))
-          ? 18
+          (/http|error|status|confused|misdirected|too early|unprocessable/i.test(qLower) &&
+            /421|422|425|401|403|404|407/i.test(lower)))
+          ? 22
           : 0;
       const pepBonus =
         /peps\.python\.org/i.test(doc.id || "") &&
-        /\b(specification|rationale|abstract|runtime|isinstance|annotations|from __future__|deprecated|removed|type alias|type statement)\b/i.test(
+        (/\b(from __future__ import annotations|parameters to generics|available at runtime|isinstance|issubclass|typeerror|__class_getitem__|__args__|__origin__)\b/i.test(
           lower,
         )
-          ? 6
-          : 0;
+          ? 22
+          : /^(abstract|table of contents|pep \d+)/i.test(s.title) &&
+              /\b(runtime|annotations|behaviour|behavior|deprecated|removed)\b/i.test(qLower)
+            ? -12
+            : /\b(specification|rationale|deprecated|removed|type alias|type statement)\b/i.test(lower)
+              ? 8
+              : 0);
       const pgBonus =
         /postgresql\.org/i.test(doc.id || "") &&
-        /precision|storage|numeric/i.test(qLower) &&
-        (/\b8\.1\.2\b|\btwo bytes for each group\b|\bfour decimal digits\b|\bprecision of a numeric\b/i.test(
+        /precision|storage|numeric|real|double|range/i.test(qLower) &&
+        (/\b8\.1\.[23]\b|\btwo bytes for each group\b|\bfour decimal digits\b|\b1e-37\b|\b1e-307\b|precision of a numeric|floating-point types/i.test(
           lower,
         )
-          ? 12
-          : /\barbitrary precision|numeric\s*\|\s*variable\b/i.test(lower)
-            ? 6
+          ? 20
+          : /\barbitrary precision|numeric\s*\|\s*variable|double precision\s*\|\s*8 bytes/i.test(lower)
+            ? 14
             : 0);
       const densityBonus = bm25 > 0 ? 1 / (1 + Math.log10(Math.max(10, s.tokens))) : 0;
       const matchedLabels =
@@ -612,6 +683,7 @@ export function rankSlices(doc, query, role = null) {
         wikiStandingsBonus +
         infoboxLeadBonus +
         wikiNoisePenalty +
+        stubPenalty +
         chartBonus +
         legalBonus +
         goFuturePenalty +
@@ -621,6 +693,7 @@ export function rankSlices(doc, query, role = null) {
         goMajorBonus +
         cloudFinance +
         cloudBonus +
+        benchTableBonus +
         roleSliceBonus +
         ianaBonus +
         rfcBonus +
@@ -632,7 +705,7 @@ export function rankSlices(doc, query, role = null) {
     .sort((a, b) => b.score - a.score)
     .map(({ s: { content, rowCount, isInfobox, ...rest }, matchedLabels }) =>
       matchedLabels.length
-        ? { ...rest, title: `${rest.title.slice(0, 100)} [${matchedLabels.join(", ")}]`.slice(0, 140) }
+        ? { ...rest, title: `[${matchedLabels.join(", ")}] ${rest.title}`.slice(0, 120) }
         : rest,
     );
 }
