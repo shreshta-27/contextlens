@@ -1,4 +1,5 @@
 import { load } from "cheerio";
+import { laureateDocument } from "./nobel.js";
 import { discover, isMultiHopQuery, extractAsOfDate } from "./discovery.js";
 import { findFilings, filingDocument } from "./filings.js";
 import { rankDocuments, roleTerms, candidateScore } from "./ranking.js";
@@ -213,7 +214,7 @@ async function parseDocument(page) {
     throw new RetrievalError("Unable to extract readable text from PDF.", "unsupported");
   }
   if (page.type === "application/json") {
-    const filing = filingDocument(page) || caselawDocument(page);
+    const filing = laureateDocument(page) || filingDocument(page) || caselawDocument(page);
     if (filing) return filing;
     throw new RetrievalError(
       "Provide a page URL, not a JSON API.",

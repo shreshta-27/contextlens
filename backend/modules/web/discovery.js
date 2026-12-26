@@ -1,4 +1,5 @@
 import { load } from "cheerio";
+import { discoverLaureates } from "./nobel.js";
 import { publicUrl, RetrievalError } from "./transport.js";
 import { rawTerms, terms } from "../core/extract.js";
 import { candidateScore, roleTerms } from "./ranking.js";
@@ -188,15 +189,14 @@ async function wikiSearchEntity(entity, fetchPage, signal) {
   try {
     const res = await fetchPage(url.href, signal, url.origin);
     const pages = JSON.parse(res.body).pages || [];
-    return pages.map(({ key, title }) => ({
+    if (pages.length) return pages.map(({ key, title }) => ({
       href:
         "https://en.wikipedia.org/wiki/" +
         encodeURIComponent(key || title.replaceAll(" ", "_")),
       label: title,
     }));
-  } catch {
-    return [];
-  }
+  } catch { /* A title URL can still resolve when the search service times out. */ }
+  return [{ href: "https://en.wikipedia.org/wiki/" + encodeURIComponent(entity.replaceAll(" ", "_")), label: entity }];
 }
 
 export function extractAsOfDate(query) {
@@ -498,7 +498,8 @@ function enrichMultiEntities(query, baseEntities) {
   }
   if (/\bpyramid\b/i.test(query) && /\blouvre\b/i.test(query)) {
     curated.push("I. M. Pei", "Louvre Pyramid");
-  } else if (/\bmusee d'orsay|mus[ée]e d['’]orsay\b/i.test(query)) {
+  }
+  if (/mus[eé]e d['’]orsay\b/i.test(query)) {
     curated.push("Musée d'Orsay");
   }
   if (/\beiffel\b/i.test(query)) {
@@ -571,6 +572,8 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
     query,
     ...intent.filter((w) => !words.includes(w)).slice(0, 3),
   ].join(" ");
+  const laureates = await discoverLaureates(query, fetchPage, AbortSignal.any([deadline, AbortSignal.timeout(4200)])).catch(() => []);
+  if (laureates.length) return laureates;
   const timeout = AbortSignal.any([deadline, AbortSignal.timeout(4800)]);
 
   const authorityUrls = await resolveAuthorityUrls(query, role, fetchPage, timeout).catch(
@@ -625,7 +628,7 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
     const priorityBoost = Math.max(0, 30 - listIdx * 10);
     list.forEach(({ href, label }, idx) => {
       const weight = candidateScore(label, href, words, intent) + (24 - idx * 14) + priorityBoost;
-      entityResultsFiltered.push({ href, weight });
+      entityResultsFiltered.push({ href, weight: weight + (idx === 0 ? 40 : 0) });
     });
   });
   for (const { href, weight } of entityResultsFiltered) {

@@ -174,7 +174,7 @@ export async function findFilings(query, fetchPage, deadline) {
   if (!hasFilingCue) return [];
 
   const entities = query.match(/\b[A-Z][A-Za-z0-9.&-]*(?:\s+[A-Z][A-Za-z0-9.&-]*)*/g) || [];
-  const names = entities.map((s) => clean(s)).filter((s) => s.length >= 2);
+  const names = entities.map((s) => clean(s)).filter((s) => s.length >= 2 && !/^(?:how|much|find|which|when|show|compare|retrieve|report|using|based|did|does)(?:\s+(?:much|many|did|does))?$/i.test(s));
   const issuer = names[0];
   if (!issuer) return [];
 
@@ -190,7 +190,7 @@ export async function findFilings(query, fetchPage, deadline) {
       }
       const name = clean(rawEntity.split("(")[0].split("/")[0]);
       return name === issuer || name.startsWith(issuer + " ");
-    }) || hits[0];
+    });
   if (!match || !/^\d{1,10}$/.test(match._id)) return [];
 
   const id = match._id.padStart(10, "0");
