@@ -84,6 +84,25 @@ function csvToHtmlTable(csvText, url) {
     }
     return { $, title: "IANA HTTP Status Codes" };
   }
+  if (/character-sets/i.test(url)) {
+    const utfRows = rows.filter((r) => /\butf-(?:8|16|32)(?:be|le)?\b/i.test((r[0] || "") + " " + (r[1] || "")));
+    const otherRows = rows.filter((r) => !/\butf-(?:8|16|32)(?:be|le)?\b/i.test((r[0] || "") + " " + (r[1] || "")));
+    if (utfRows.length) {
+      const utfTbl = $("<table>").append($("<caption>").text("Unicode and UTF Character Sets"));
+      utfTbl.append(
+        $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h)))),
+        $("<tbody>").append(utfRows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c))))),
+      );
+      $("article").append($("<h2>").text("Unicode and UTF Character Sets"), utfTbl);
+    }
+    const restTbl = $("<table>").append($("<caption>").text("character-sets-1.csv"));
+    restTbl.append(
+      $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h)))),
+      $("<tbody>").append(otherRows.map((r) => $("<tr>").append(r.map((c) => $("<td>").text(c))))),
+    );
+    $("article").append(restTbl);
+    return { $, title: "IANA Character Sets" };
+  }
   const tbl = $("<table>").append($("<caption>").text(new URL(url).pathname.split("/").pop() || "CSV Data"));
   const thead = $("<thead>").append($("<tr>").append(header.map((h) => $("<th>").text(h))));
   const tbody = $("<tbody>").append(
@@ -361,7 +380,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       const filingDocs = await findFilings(
         query,
         fetchPage,
-        AbortSignal.any([deadline, AbortSignal.timeout(5000)]),
+        AbortSignal.any([deadline, AbortSignal.timeout(12000)]),
       ).catch(() => []);
       if (filingDocs.length) {
         return ranked(filingDocs);

@@ -61,6 +61,9 @@ export function roleTerms(role) {
 const hits = (bag, words) =>
   words.reduce((sum, w) => sum + Number(bag.has(w)), 0);
 
+const tfScore = (counts, words) =>
+  words.reduce((sum, w) => sum + Math.log1p(counts.get(w) || 0), 0);
+
 function signals(doc) {
   const host = new URL(doc.id).hostname;
   const text = doc.title + " " + doc.text.slice(0, 6000);
@@ -73,14 +76,14 @@ function signals(doc) {
       /\b\d+(?:\.\d+)?\s*(?:ms|µs|us|sec|seconds|jobs?\/s|jobs per second|req\/s|rps|ops\/s|mb|gb|kb|%)\b/gi,
     )?.length || 0;
   const strongMethod =
-    /\b(methodology|benchmark|measured|measurement|latency|p50|p95|p99|throughput|reproduc|testbed|harness|controlled trial|experiment|annual report|financial statements|court of appeals|opinion of the court|release notes)\b/i.test(
+    /\b(methodology|benchmark|measured|measurement|latency|p50|p95|p99|throughput|reproduc|testbed|harness|hardware|instance|controlled trial|experiment|annual report|financial statements|court of appeals|opinion of the court|release notes)\b/i.test(
       text,
     );
-  const evidence = strongMethod || quantMetrics >= 2;
+  const evidence = strongMethod || (quantMetrics >= 2 && !/\b(top \d+|\d+ best|roundup|affiliate|sponsored)\b/i.test(text));
   const promo =
-    /\b(affiliate links?|sponsored content|earn a commission|partner links?|top \d+\s+best|\d+\s+best\b|best \d+\b|roundup|our top picks|everyone uses)\b/i.test(
+    /\b(affiliate links?|sponsored content|earn a commission|partner links?|top \d+\s+best|\d+\s+best\b|best \d+\b|roundup|our top picks|everyone uses|all agree|most developers prefer)\b/i.test(
       text,
-    ) && !(strongMethod && quantMetrics >= 2);
+    ) && !strongMethod;
   const listicle =
     /\b(top \d+|\d+\s+best|best \d+|listicle|popular roundup|comparison guide|best\s+[a-z\s]{1,20}\b(?:queues|tools|libraries|frameworks))\b/i.test(
       doc.title,
@@ -176,9 +179,13 @@ export function rankDocuments(
     }, 0);
     const matches = hits(counts, words);
 
-    const directHits = hits(counts, directRoleWords) + hits(title, directRoleWords) * 2;
-    const topicHits = hits(lead, intent) + hits(title, intent) * 2 + Math.min(4, hits(counts, intent) * 0.5);
-    const fit = Math.min(12, directHits * 1.8 + topicHits);
+    const directHits =
+      tfScore(counts, directRoleWords) * 1.4 + hits(title, directRoleWords) * 3;
+    const topicHits =
+      tfScore(counts, intent) * 0.9 +
+      hits(lead, intent) +
+      hits(title, intent) * 2.5;
+    const fit = Math.min(18, directHits * 1.8 + topicHits);
 
     const { trust, evidence, promo, reason } = signals(doc);
     const wantsNewest = /\b(newest|most recent|latest|two newest)\b/i.test(query);

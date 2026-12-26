@@ -21,6 +21,28 @@ const sec = "https://data.sec.gov";
 const secArchive = "https://www.sec.gov";
 const lookupOrigin = "https://efts.sec.gov";
 
+let secQueue = Promise.resolve();
+let lastSecAt = 0;
+async function secFetch(fetchPage, url, signal, origin) {
+  const task = secQueue.then(async () => {
+    const wait = Math.max(0, lastSecAt + 125 - Date.now());
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastSecAt = Date.now();
+    try {
+      return await fetchPage(url, signal, origin);
+    } catch (err) {
+      if ((err.status === 429 || err.status === 503) && !signal?.aborted) {
+        await new Promise((r) => setTimeout(r, 650));
+        lastSecAt = Date.now();
+        return await fetchPage(url, signal, origin);
+      }
+      throw err;
+    }
+  });
+  secQueue = task.catch(() => {});
+  return task;
+}
+
 const STOP_WORDS =
   /\b(the|corporation|company|co|inc|corp|ltd|llc|fy\d{2,4}|form|10-k|10k|annual|report|balance|sheets?|consolidated|statements?|financial|position|asset|assets|side|line|note|carrying|amount|face|from|per|use|according|what|in|on|at|as|of|and|or|to|for|give|answer|millions?|dollars?|two|years?|separately|subtotal|combined|goodwill|deferred|tax|taxes|cash|equivalents|short|term|investments?|inventory|inventories|merchandise|property|plant|equipment|net|total|current|liabilities?|january|february|march|april|may|june|july|august|september|october|november|december)\b/gi;
 
@@ -102,12 +124,12 @@ function matchSubmission(pool, years) {
 }
 
 async function resolveBalanceSheetHtml(cik10, entityName, years, fetchPage, deadline) {
-  const subResp = await fetchPage(`${sec}/submissions/CIK${cik10}.json`, deadline, sec);
+  const subResp = await secFetch(fetchPage, `${sec}/submissions/CIK${cik10}.json`, deadline, sec);
   const sub = JSON.parse(subResp.body);
   let hit = matchSubmission(sub.filings?.recent, years);
   if (!hit && sub.filings?.files?.length) {
     for (const f of sub.filings.files.slice(0, 3)) {
-      const oldResp = await fetchPage(`${sec}/submissions/${f.name}`, deadline, sec);
+      const oldResp = await secFetch(fetchPage, `${sec}/submissions/${f.name}`, deadline, sec);
       hit = matchSubmission(JSON.parse(oldResp.body), years);
       if (hit) break;
     }
@@ -115,7 +137,7 @@ async function resolveBalanceSheetHtml(cik10, entityName, years, fetchPage, dead
   if (!hit) return null;
 
   const base = `${secArchive}/Archives/edgar/data/${Number(cik10)}/${hit.accn.replace(/-/g, "")}`;
-  const sumResp = await fetchPage(`${base}/FilingSummary.xml`, deadline, secArchive);
+  const sumResp = await secFetch(fetchPage, `${base}/FilingSummary.xml`, deadline, secArchive);
   const $sum = load(sumResp.body, { xmlMode: true });
   const bsReport = $sum("Report")
     .filter(
@@ -128,7 +150,7 @@ async function resolveBalanceSheetHtml(cik10, entityName, years, fetchPage, dead
   if (!htmlFile) return null;
 
   const reportUrl = `${base}/${htmlFile}`;
-  const page = await fetchPage(reportUrl, deadline, secArchive);
+  const page = await secFetch(fetchPage, reportUrl, deadline, secArchive);
   const $ = load(page.body);
   const shortName = bsReport.find("ShortName").text().trim() || "Consolidated Balance Sheets";
   const title = `${entityName} — ${shortName} (Form 10-K, ${hit.reportDate})`;
@@ -152,7 +174,7 @@ export async function findFilings(query, fetchPage, deadline) {
 
   const lookup = new URL("/LATEST/search-index", lookupOrigin);
   lookup.searchParams.set("keysTyped", issuer);
-  const response = await fetchPage(lookup.href, deadline, lookupOrigin);
+  const response = await secFetch(fetchPage, lookup.href, deadline, lookupOrigin);
   const hits = JSON.parse(response.body).hits?.hits || [];
   const match =
     hits.find((hit) => {

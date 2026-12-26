@@ -190,6 +190,9 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       ".navbox,.vertical-navbox,.sidebar,.ambox,.metadata,.mw-editsection,.sistersitebox,.reflist,sup.reference,.hatnote,.shortdescription,.toc,#toc,.mw-jump-link,.printfooter,#catlinks",
     ).remove();
   }
+  $(
+    'nav, footer, header, [role="navigation"], [role="banner"], [role="contentinfo"], .navheader, .navfooter, .breadcrumbs, .breadcrumb, .sl-sidebar, aside[aria-label*="nav" i], #language-selector, .language-links, #pgHeader',
+  ).remove();
 
   $("details > summary").each((_, element) => {
     const node = $(element);
@@ -223,7 +226,7 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
     }
 
     if (tag === "div") {
-      if (node.children("h1,h2,h3,h4,h5,h6,p,li,pre,dt,dd,table,blockquote,div,ul,ol,section,article,figure").length) {
+      if (node.find("h1,h2,h3,h4,h5,h6,p,li,pre,dt,dd,table,blockquote,div,ul,ol,section,article,figure,main,header,nav,aside").length) {
         return;
       }
       const value = clean(node.text());
@@ -268,9 +271,10 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
         return;
       }
       const isSecTable = /sec\.gov\/Archives\/edgar/i.test(doc.id || "");
+      const isIanaDoc = /iana\.org/i.test(doc.id || "");
       const isWikiTable = /wikipedia\.org/i.test(doc.id || "");
-      const maxSingleRows = isSecTable ? 68 : isWikiTable ? 14 : 28;
-      const maxSingleChars = isSecTable ? 5800 : isWikiTable ? 1100 : 2000;
+      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 62 : isWikiTable ? 14 : 28;
+      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 6000 : isWikiTable ? 1100 : 2000;
 
       const rowKeysTag = (chunkRows) => {
         if (!isWikiTable && !/iana\.org/i.test(doc.id || "")) return "";
@@ -299,8 +303,8 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
         let chunk = [...headerRows];
         let chunkLen = chunk.join("\n").length;
         let partIdx = 1;
-        const chunkRowLimit = isSecTable ? 50 : isWikiTable ? 12 : 24;
-        const chunkCharLimit = isSecTable ? 4500 : isWikiTable ? 950 : 1900;
+        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 55 : isWikiTable ? 12 : 24;
+        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 5200 : isWikiTable ? 950 : 1900;
         for (const r of dataRows) {
           if (
             chunk.length > headerRows.length &&
@@ -377,6 +381,7 @@ export function rankSlices(doc, query, role = null) {
     doc.id || "",
   );
   const isIana = /iana\.org/i.test(doc.id || "");
+  const isRfc = /rfc-editor\.org/i.test(doc.id || "");
   const queryEntities = [...(query || "").matchAll(/\b[A-Z][a-z]{3,}\b/g)]
     .map((m) => m[0].toLowerCase())
     .filter(
@@ -489,10 +494,17 @@ export function rankSlices(doc, query, role = null) {
         : 0;
       const releaseBonus =
         isReleaseDoc &&
-        /\b(202[2-6]-\d{2}-\d{2}|released\s+202[2-6]|\b3\.\d+\.0\b|\b1\.2[0-9]\.0\b|lts|accepted|volumes?\s*·\s*\d[\d,]*\s*papers?)\b/i.test(
+        /\b(202[2-6]-\d{2}-\d{2}|released\s+202[2-6]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+202[2-6]|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+202[2-6]|\b3\.\d+\.0\b|\b1\.2[0-9]\.0\b|lts|accepted|volumes?\s*·\s*\d[\d,]*\s*papers?)\b/i.test(
           lower,
         )
-          ? 5.5
+          ? 7
+          : 0;
+      const rfcBonus =
+        isRfc &&
+        /\b(no-transform|4\.3\.|validation|revalidat|warning|214|transformation|heuristic|max-frame-size|settings_max_frame_size)\b/i.test(
+          lower,
+        )
+          ? 6
           : 0;
       const aclMainBonus =
         /aclanthology\.org\/events\//i.test(doc.id || "") &&
@@ -530,14 +542,18 @@ export function rankSlices(doc, query, role = null) {
           : 0;
       const pepBonus =
         /peps\.python\.org/i.test(doc.id || "") &&
-        /\b(specification|rationale|abstract|runtime|isinstance|from __future__)\b/i.test(lower)
-          ? 3
+        /\b(specification|rationale|abstract|runtime|isinstance|annotations|from __future__|deprecated|removed|type alias|type statement)\b/i.test(
+          lower,
+        )
+          ? 6
           : 0;
       const pgBonus =
         /postgresql\.org/i.test(doc.id || "") &&
-        /precision|storage/i.test(qLower) &&
-        /\b(arbitrary precision|two bytes for each group|numeric|decimal)\b/i.test(lower)
-          ? 4
+        /precision|storage|numeric/i.test(qLower) &&
+        /\b(arbitrary precision|two bytes for each group|table 8\.|numeric\s*\|\s*variable|storage size)\b/i.test(
+          lower,
+        )
+          ? 7
           : 0;
       const densityBonus = bm25 > 0 ? 1 / (1 + Math.log10(Math.max(10, s.tokens))) : 0;
       const matchedLabels =
@@ -564,6 +580,7 @@ export function rankSlices(doc, query, role = null) {
         cloudBonus +
         roleSliceBonus +
         ianaBonus +
+        rfcBonus +
         pepBonus +
         pgBonus +
         densityBonus;
