@@ -60,21 +60,31 @@ async function resolveHost(url, signal) {
 }
 
 const LIMIT = 1_000_000;
-async function download(url, signal) {
+async function download(url, signal, { jar, post, resource }) {
   const record = await resolveHost(url, signal);
+  const cookie = jar?.getCookieStringSync(url.href);
   // Use the validated address for this connection, preserving the hostname for TLS.
   const client = url.protocol === "https:" ? https : http;
   const response = await new Promise((resolve, reject) => {
-    const req = client.get(
+    const req = client.request(
       url,
       {
         agent: false,
         signal,
+        method: post ? "POST" : "GET",
         family: record.family,
         autoSelectFamily: false,
         lookup: (_host, _options, callback) =>
           callback(null, record.address, record.family),
         headers: {
+          ...(cookie ? { cookie } : {}),
+          ...(post
+            ? {
+                "content-type": "application/x-www-form-urlencoded",
+                "content-length": Buffer.byteLength(post),
+                origin: url.origin,
+              }
+            : {}),
           "user-agent": "ContextLens/0.2 (public document reader)",
           accept:
             "text/html, application/json, text/plain, application/xhtml+xml",
@@ -84,11 +94,14 @@ async function download(url, signal) {
       resolve,
     );
     req.on("error", reject);
+    req.end(post);
   });
   try {
     const { statusCode: status, headers } = response;
+    for (const value of headers["set-cookie"] || [])
+      jar?.setCookieSync(value, url.href, { ignoreError: true });
     if ([301, 302, 303, 307, 308].includes(status) && headers.location)
-      return { location: headers.location };
+      return { location: headers.location, status };
     if (status === 404 || status === 410)
       throw new RetrievalError("The page was not found.", "not_found", 404);
     if ([401, 403].includes(status))
@@ -97,6 +110,15 @@ async function download(url, signal) {
       throw new RetrievalError("The source returned HTTP " + status + ".");
     const type = headers["content-type"]?.split(";")[0].trim().toLowerCase();
     if (
+      !(
+        resource &&
+        [
+          "text/javascript",
+          "application/javascript",
+          "text/css",
+          "application/x-javascript",
+        ].includes(type)
+      ) &&
       ![
         "text/html",
         "application/xhtml+xml",
@@ -129,18 +151,22 @@ async function download(url, signal) {
   }
 }
 
-export async function retrieve(value, deadline, origin) {
+export async function retrieve(value, deadline, origin, options = {}) {
   const signal = AbortSignal.any([deadline, AbortSignal.timeout(7500)]);
   try {
     let url = publicUrl(value);
+    let post = options.post;
     for (let hop = 0; hop <= 4; hop++) {
       signal.throwIfAborted();
       if (origin && url.origin !== origin)
         throw new RetrievalError(
           "A result redirected outside the selected site.",
         );
-      const result = await download(url, signal);
+      const result = await download(url, signal, { ...options, post });
       if (!result.location) return result;
+      if (post && [307, 308].includes(result.status))
+        throw new RetrievalError("Cannot resend a sign-in form on redirect.");
+      post = undefined;
       const next = publicUrl(result.location, url);
       if (url.protocol === "https:" && next.protocol === "http:")
         throw new RetrievalError("Insecure redirect blocked.");

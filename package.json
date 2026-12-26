@@ -19,15 +19,16 @@
     "ipaddr.js": "^2.5.0",
     "js-tiktoken": "^1.0.21",
     "lucide-react": "^0.553.0",
+    "playwright-core": "^1.56.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "tough-cookie": "^6.1.1",
     "zod": "^4.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^5.1.0",
     "concurrently": "^9.2.1",
-    "playwright-core": "^1.56.0",
     "prettier": "^3.10.3",
     "supertest": "^7.1.4",
     "tailwindcss": "^4.1.0",

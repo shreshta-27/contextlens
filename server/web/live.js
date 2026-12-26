@@ -1,6 +1,7 @@
 import { load } from "cheerio";
 import { extract, terms } from "../engine.js";
 import { publicUrl, retrieve, RetrievalError } from "./transport.js";
+import { readerFor, scope, checkAccess } from "./access.js";
 
 const compact = (s) => s.replace(/\s+/g, " ").trim();
 function prepare(page) {
@@ -14,7 +15,7 @@ function prepare(page) {
     /^(sign in|log in) to continue[.!]?$/i.test(compact($("body").text()))
   )
     throw new RetrievalError(
-      "This page requires a login. Choose a public page.",
+      "Sign-in required. Choose an authorized account or a public page.",
     );
   $("script,style,template,iframe,svg,noscript,nav,footer").remove();
   const hidden = $('[hidden],[aria-hidden="true"],[style]').filter(
@@ -69,10 +70,24 @@ function parseDocument(page) {
     const text = compact($("body").text());
     if (text) $("body").empty().append($("<p>").text(text));
   }
-  const doc = extract({ id: page.url, title, date }, $, warnings);
-  if (!doc.slices.length)
+  if (page.incomplete)
+    warnings.push({
+      code: "partial",
+      detail: "Some browser resources were unavailable.",
+    });
+  const doc = extract(
+    { id: page.url, title, date, rendered: !!page.rendered },
+    $,
+    warnings,
+  );
+  if (
+    !doc.slices.length ||
+    /^(?:loading(?: (?:replies|posts|comments|content|results))?|please wait)[. …]*$/i.test(
+      compact(doc.slices.map((s) => s.content).join(" ")),
+    )
+  )
     throw new RetrievalError(
-      "No readable public content. The page may require JavaScript or sign-in.",
+      "No readable content. The page may require JavaScript or sign-in.",
       "unsupported",
     );
   return doc;
@@ -153,31 +168,46 @@ function score(doc, words, role) {
 
 export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
   const cache = new Map();
-  function remember(doc) {
-    cache.delete(doc.id);
-    cache.set(doc.id, { doc, expires: clock() + 300000 });
-    while (cache.size > 40) cache.delete(cache.keys().next().value);
+  function forget(key) {
+    clearTimeout(cache.get(key)?.timer);
+    cache.delete(key);
+  }
+  function remember(doc, options) {
+    const key = scope(options) + ":" + doc.id;
+    const ttl = options.account ? 120000 : 300000;
+    forget(key);
+    const timer = setTimeout(() => forget(key), ttl).unref();
+    cache.set(key, { doc, expires: clock() + ttl, timer });
+    while (cache.size > 40) forget(cache.keys().next().value);
     return doc;
   }
-  function cached(url) {
-    const entry = cache.get(url);
+  function cached(url, options = {}) {
+    checkAccess(url, options.account);
+    const key = scope(options) + ":" + url;
+    const entry = cache.get(key);
     if (entry?.expires > clock()) return entry.doc;
-    cache.delete(url);
+    forget(key);
   }
-  async function inspect(url) {
-    const prev = cached(url);
+  async function inspect(url, options = {}) {
+    const prev = cached(url, options);
     if (prev) return prev;
-    const doc = parseDocument(
-      await fetchPage(publicUrl(url).href, AbortSignal.timeout(12000)),
+    const read = await readerFor(
+      url,
+      options,
+      fetchPage,
+      AbortSignal.timeout(16500),
     );
-    return remember({ ...doc, id: url });
+    const doc = parseDocument(await read(publicUrl(url).href));
+    return remember({ ...doc, id: url }, options);
   }
-  async function find({ source, query, role, freshness }) {
+  async function find(options) {
+    const { source, query, role, freshness } = options;
     const deadline = AbortSignal.timeout(16000);
     const words = [...new Set(terms(query))];
     const endpoint = publicUrl(source.search_url || source.page_url);
     if (source.search_url) endpoint.searchParams.set("q", query);
-    const page = await fetchPage(endpoint.href, deadline);
+    const read = await readerFor(endpoint.href, options, fetchPage, deadline);
+    const page = await read(endpoint.href);
     const docs = [];
     if (!source.search_url) {
       try {
@@ -214,7 +244,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
         while (queue.length && !deadline.aborted) {
           const [url] = queue.shift();
           try {
-            const child = await fetchPage(url, deadline, origin);
+            const child = await read(url, origin);
             docs.push(parseDocument(child));
           } catch (error) {
             errors.push(error);
@@ -235,7 +265,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
             clock() - Date.parse(doc.date) <= freshness.max_age_days * 86400000)
         );
       })
-      .map((doc) => score(remember(doc), words, role))
+      .map((doc) => score(remember(doc, options), words, role))
       .sort(
         (a, b) =>
           b.weight - a.weight || a.result.url.localeCompare(b.result.url),

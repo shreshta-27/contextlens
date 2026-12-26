@@ -7,8 +7,23 @@ import { RetrievalError } from "./web/transport.js";
 const query = z.string().trim().min(1).max(2000);
 const url = z.string().max(3000).url();
 const contract = z.literal("agent-search/1");
+const account = z
+  .object({
+    username: z.string().max(256),
+    password: z.string().max(1024),
+    login_url: url,
+    cookie: z.string().max(4096),
+  })
+  .strict()
+  .refine((a) => Boolean(a.cookie || (a.username && a.password)))
+  .optional();
+const access = {
+  account,
+  render: z.enum(["auto", "static", "browser"]).optional(),
+};
 const schemas = {
   find: z.object({
+    ...access,
     contract,
     query,
     role: z.string().max(64).nullable(),
@@ -24,8 +39,13 @@ const schemas = {
       .object({ max_age_days: z.number().int().positive() })
       .nullable(),
   }),
-  inspect: z.object({ contract, url, query }),
-  open: z.object({ contract, url, slice_id: z.string().min(1).max(200) }),
+  inspect: z.object({ contract, url, query, ...access }),
+  open: z.object({
+    contract,
+    url,
+    slice_id: z.string().min(1).max(200),
+    ...access,
+  }),
 };
 export function createApp(port = 8787, live = createLiveReader()) {
   const app = express();
@@ -76,13 +96,7 @@ export function createApp(port = 8787, live = createLiveReader()) {
   });
   for (const [name, schema] of Object.entries(schemas)) {
     app.post("/" + name, async (req, res) => {
-      if (req.body?.account)
-        return fail(
-          res,
-          400,
-          "unsupported",
-          "Account access is unavailable. Use a public page.",
-        );
+      res.set("Cache-Control", "no-store");
       const parsed = schema.safeParse(req.body);
       if (!parsed.success)
         return fail(
@@ -92,6 +106,18 @@ export function createApp(port = 8787, live = createLiveReader()) {
           "Invalid agent-search/1 request for /" + name + ".",
         );
       const data = parsed.data;
+      if (
+        data.account &&
+        (name === "find"
+          ? !data.source
+          : data.url.startsWith(base + "/sources/"))
+      )
+        return fail(
+          res,
+          400,
+          "unsupported",
+          "Choose a live HTTPS source for account access.",
+        );
       if (name === "find")
         return res.json({
           results: data.source ? await live.find(data) : find(data, base),
@@ -99,8 +125,8 @@ export function createApp(port = 8787, live = createLiveReader()) {
       const doc =
         documents.find((d) => base + "/sources/" + d.id === data.url) ??
         (name === "inspect"
-          ? await live.inspect(data.url)
-          : live.cached(data.url));
+          ? await live.inspect(data.url, data)
+          : live.cached(data.url, data));
       if (!doc)
         return fail(
           res,
@@ -110,6 +136,7 @@ export function createApp(port = 8787, live = createLiveReader()) {
         );
       const { date, warnings } = doc;
       if (name === "inspect") {
+        res.set("X-Retrieval-Mode", doc.rendered ? "browser" : "static");
         res.set("X-Document-Tokens", String(doc.fullTokens));
         const list = outline(doc, data.query).slice(0, 200);
         while (

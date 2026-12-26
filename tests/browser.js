@@ -40,10 +40,29 @@ try {
     await page.getByLabel("Search query").fill("Test");
     await button("Search").click();
     await page.getByText(/Only public internet addresses/).waitFor();
+    await page.getByLabel("Public URL").fill("https://sample.invalid/thread");
+    await page.getByLabel("Access", { exact: true }).selectOption("form");
+    await page.getByLabel("Sign-in URL").fill("https://wrong.invalid/login");
+    await page.getByLabel("Username").fill("fixture-user");
+    await page.getByLabel("Password", { exact: true }).fill("fixture-only");
+    await page.screenshot({
+      path: ".local/access-" + width + ".png",
+      fullPage: true,
+    });
+    await button("Search").click();
+    await page.getByText(/same origin/).waitFor();
+    await button("Clear access").click();
+    assert.equal(await page.getByLabel("Username").count(), 0);
+    assert.doesNotMatch(
+      await page.evaluate(() => JSON.stringify(localStorage)),
+      /fixture-only|fixture-user/,
+    );
+    await page.getByLabel("Rendering").selectOption("browser");
     if (process.env.TEST_LIVE === "1") {
       await button("Try benchmark guide").click();
       await button("Search").click();
       await page.locator("article blockquote").waitFor();
+      await page.getByText("JavaScript rendered").waitFor();
       assert.match(
         await page.locator("article h2").innerText(),
         /Flame benchmark guide/,

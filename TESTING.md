@@ -1,16 +1,27 @@
-# ContextLens · Search playground and live retrieval
+# ContextLens · Search playground, live retrieval and access
 
-The default collection searches five fictional Atlas documents on your computer. Live web mode reads public documents on demand. Neither mode needs MongoDB or API keys.
+The default collection searches five fictional Atlas documents on your computer. Live web mode reads documents on demand. Neither mode needs MongoDB or API keys.
+
+## Module 3 checks
+
+Install Google Chrome for browser rendering and the full test suite. Run `npm ci` after pulling dependency changes. Keep the local server on loopback.
+
+1. Open Live web, select Try benchmark guide and run Search. Compare Static HTML and JavaScript. Check the retrieval label above the evidence tabs and open an outline item. Auto render switches to Chrome for thin JavaScript shells and loading markers.
+2. Run `node --test tests/access.test.js` to test an isolated fictional forum. The tests supply a fake session, load 14 replies via JavaScript, and check that the accepted reply is retrieved. No external login is needed.
+3. For a negative test, enter https://sample.invalid/thread, choose Sign-in form, enter https://wrong.invalid/login and dummy values, then Search. Expect a same-origin error. Clear access should remove the private fields and results.
+4. If you have an authorized disposable test account, supply the HTTPS page URL and the sign-in URL on the same origin. Use either a standard HTML POST form or a test session cookie in name=value format. Never use personal credentials or share private evidence. Check that the API explorer shows [redacted] for the account. Change the target or clear access before another test.
+
+The browser uses an isolated Chrome instance with same-origin GET requests for scripts, styles and data. External scripts, writes, SSO, CAPTCHA, MFA and interactive login workflows are unsupported. Some sites may return incomplete content. The account form posts once and does not retry rejected credentials. The optional API field `account` has four string fields `username`, `password`, `login_url` and `cookie`. Send empty strings for unused fields. Keep the same account and rendering mode across find, inspect and open. Private snapshots expire after two minutes. Clearing the tab removes form state and results, without signing out remotely or immediately evicting server snapshots.
 
 ## Live web checks
 
 1. Click **Live web**, **Try benchmark guide**, then **Search**. Expect a result from hack.produck.dev. Select **Outline** and open a practice prompt. Check the citation against the original page.
-2. Switch **Public page** to **Page + links**. Search again to rank the starting page and up to six same-origin links. Inaccessible links may be skipped.
+2. Switch **Single page** to **Page + links**. Search again to rank the starting page and up to six same-origin links. Inaccessible links may be skipped.
 3. Use **Search endpoint** with a public GET search URL. The API sets the q parameter and accepts HTML anchors, JSON result arrays, or objects with results or items arrays. Only same-origin links are fetched. Confirm source.search_url in the API explorer.
-4. Try http://127.0.0.1/ in Public page mode. Expect an explicit rejection. Try a login-only page or an unsupported file and check the error state.
+4. Try http://127.0.0.1/ in Single page mode. Expect an explicit rejection. Try a login-only page or an unsupported file and check the error state.
 5. Return to **Atlas collection** and run the original smoke cases below. History only stores sample searches. Do not supply secrets or signed URLs. Queries in endpoint mode go to the selected website.
 
-The live reader handles static HTML and UTF-8 text on standard HTTP(S) ports. JavaScript rendering, private sessions, PDFs and general web indexing are outside this module. A source may be undated. Date filters exclude unknown dates. The server keeps up to 40 snapshots in memory for five minutes of reuse. Search again to refresh stale evidence. Each download is capped at 1 MB. The live score uses basic metadata and does not verify facts.
+The live reader handles HTML and UTF-8 text on standard HTTP(S) ports. PDFs and general web indexing are outside this module. Date filters exclude unknown dates. The server keeps up to 40 snapshots in memory with five minutes of reuse for public documents. Search again to refresh stale evidence. Each download is capped at 1 MB. The live score uses basic metadata and does not verify facts.
 
 ## Start here
 
@@ -52,7 +63,7 @@ For the production build, stop the dev server, run `npm run build` and then `npm
 MODE=check PORT=8787 ENGINE_CMD="node server/index.js" QUERY="Atlas API rate limits" bash /path/to/run-benchmark.sh
 ```
 
-Use local check mode only. To include the live guide in browser tests, set TEST_LIVE=1 before running npm run test:browser. Account access remains unsupported.
+Use local check mode only. To include the live guide in browser tests, set TEST_LIVE=1 before running npm run test:browser.
 
 Trust is a category-based score. Token savings compare one slice's text with the full indexed text using cl100k_base. They exclude JSON overhead and earlier calls. Timings cover the latest browser operation.
 

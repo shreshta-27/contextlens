@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import {
   Search,
   Globe,
+  Monitor,
+  LockKeyhole,
   History,
   Library,
   PanelLeft,
@@ -39,6 +41,13 @@ const initial = {
   query: "What are the API rate limits for Atlas?",
   role: "Engineering",
   age: "0",
+};
+const emptyAccess = {
+  type: "public",
+  login_url: "",
+  username: "",
+  password: "",
+  cookie: "",
 };
 const names = {
   limits: BookOpen,
@@ -183,6 +192,17 @@ function Evidence({ data }) {
 }
 
 function App() {
+  const [access, setAccess] = useState(emptyAccess);
+  const privateMode = access.type !== "public";
+  function changeAccess(next = emptyAccess) {
+    if (privateMode || next.type !== "public") {
+      ++current.current;
+      setBusy(false);
+      setData(null);
+      setError("");
+    }
+    setAccess(next);
+  }
   const [form, setForm] = useState(initial),
     [docs, setDocs] = useState([]),
     [data, setData] = useState(null);
@@ -228,24 +248,38 @@ function App() {
     }
   }
   async function run(settings, source, slice) {
+    const restricted = settings.mode && privateMode;
+    const { type, ...credentials } = access;
     const ticket = ++current.current;
     const trace = source ? { ...data.trace } : {};
     const start = performance.now();
     setError("");
     setBusy(true);
     async function request(path, params) {
-      const body = { contract: "agent-search/1", ...params };
+      const body = {
+        contract: "agent-search/1",
+        ...params,
+        ...(settings.mode && settings.render
+          ? { render: settings.render }
+          : {}),
+      };
       const response = await fetch("/" + path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(
+          restricted ? { ...body, account: credentials } : body,
+        ),
       });
       const result = await response.json();
       if (!response.ok) throw Error(result.error?.message || "API unavailable");
-      trace[path] = { request: body, response: result };
+      trace[path] = {
+        request: restricted ? { ...body, account: "[redacted]" } : body,
+        response: result,
+      };
       return {
         result,
         full: Number(response.headers.get("X-Document-Tokens")),
+        method: response.headers.get("X-Retrieval-Mode"),
       };
     }
     try {
@@ -273,6 +307,7 @@ function App() {
       const results = trace.find.response.results;
       const selected = source || results[0];
       let full = data?.full;
+      let method = data?.method;
       if (selected) {
         if (!slice) {
           const inspection = await request("inspect", {
@@ -280,6 +315,7 @@ function App() {
             query: settings.query,
           });
           full = inspection.full;
+          method = inspection.method;
           slice = inspection.result.outline[0];
         }
         await request("open", { url: selected.url, slice_id: slice.slice_id });
@@ -292,6 +328,8 @@ function App() {
         selected,
         slice,
         full,
+        method,
+        restricted,
         settings,
         opened: trace.open?.response,
         elapsed: Math.round(performance.now() - start),
@@ -325,6 +363,7 @@ function App() {
   }
   function launch(s) {
     show("");
+    changeAccess();
     setForm(s);
     run(s);
   }
@@ -428,12 +467,13 @@ function App() {
                 icon={form.mode ? Globe : Database}
                 list={{
                   "": "Atlas collection",
-                  page: "Public page",
+                  page: "Single page",
                   site: "Page + links",
                   endpoint: "Search endpoint",
                 }}
                 value={form.mode || ""}
                 change={(mode) => {
+                  changeAccess();
                   if (!mode) {
                     setForm(initial);
                     return;
@@ -458,7 +498,10 @@ function App() {
                       : "https://site.com/document"
                   }
                   value={form.url}
-                  onChange={(e) => setForm({ ...form, url: e.target.value })}
+                  onChange={(e) => {
+                    changeAccess();
+                    setForm({ ...form, url: e.target.value });
+                  }}
                 />
               ) : (
                 <button
@@ -479,9 +522,8 @@ function App() {
                   ? "Reads this page and up to six same-site links."
                   : form.mode === "endpoint"
                     ? "Sends your query as ?q= to this public search endpoint."
-                    : "Reads one public HTML or text page."}{" "}
-                Only enter public URLs.
-                {form.mode !== "endpoint" && (
+                    : "Reads one HTML or text page."}{" "}
+                {form.mode !== "endpoint" && !privateMode && (
                   <button
                     type="button"
                     onClick={() =>
@@ -496,6 +538,108 @@ function App() {
                   </button>
                 )}
               </div>
+            )}
+            {form.mode && (
+              <fieldset className="access" disabled={busy}>
+                <div className="row">
+                  <Select
+                    label="Rendering"
+                    icon={Monitor}
+                    value={form.render || "auto"}
+                    list={{
+                      auto: "Auto render",
+                      static: "Static HTML",
+                      browser: "JavaScript",
+                    }}
+                    change={(render) => setForm({ ...form, render })}
+                  />
+                  <Select
+                    label="Access"
+                    icon={LockKeyhole}
+                    value={access.type}
+                    list={{
+                      public: "Public",
+                      form: "Sign-in form",
+                      session: "Session cookie",
+                    }}
+                    change={(type) => changeAccess({ ...emptyAccess, type })}
+                  />
+                  {privateMode && (
+                    <button
+                      type="button"
+                      className="clearaccess"
+                      onClick={() => changeAccess()}
+                    >
+                      Clear access
+                    </button>
+                  )}
+                </div>
+                {privateMode && (
+                  <>
+                    <p>
+                      Use an authorized test account only. The local API sends
+                      sign-in details to the selected HTTPS site. Clear access
+                      removes this tab’s fields and results. Private snapshots
+                      expire after two minutes.
+                    </p>
+                    <div className="credentials">
+                      <input
+                        required
+                        type="url"
+                        placeholder="https://site.com/login"
+                        aria-label="Sign-in URL"
+                        value={access.login_url}
+                        onChange={(e) =>
+                          changeAccess({ ...access, login_url: e.target.value })
+                        }
+                      />
+                      {access.type === "form" ? (
+                        <>
+                          <input
+                            required
+                            placeholder="Username or email"
+                            aria-label="Username"
+                            autoComplete="off"
+                            value={access.username}
+                            onChange={(e) =>
+                              changeAccess({
+                                ...access,
+                                username: e.target.value,
+                              })
+                            }
+                          />
+                          <input
+                            required
+                            type="password"
+                            placeholder="Password"
+                            aria-label="Password"
+                            autoComplete="new-password"
+                            value={access.password}
+                            onChange={(e) =>
+                              changeAccess({
+                                ...access,
+                                password: e.target.value,
+                              })
+                            }
+                          />
+                        </>
+                      ) : (
+                        <input
+                          type="password"
+                          required
+                          autoComplete="new-password"
+                          placeholder="name=value"
+                          aria-label="Session cookie"
+                          value={access.cookie}
+                          onChange={(e) =>
+                            changeAccess({ ...access, cookie: e.target.value })
+                          }
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
+              </fieldset>
             )}
             <div className="row query">
               <Search />
@@ -642,6 +786,20 @@ function App() {
                         </a>
                       </div>
                       <div className="reason">{data.selected.why}</div>
+                      {data.settings.mode && (
+                        <div className="readmode">
+                          <Monitor />
+                          {data.method === "browser"
+                            ? "JavaScript rendered"
+                            : "Static HTML"}
+                          {data.restricted && (
+                            <>
+                              <LockKeyhole />
+                              Account supplied
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="tabs">
                       {[
