@@ -1,5 +1,5 @@
 import { load } from "cheerio";
-import { discover, isMultiHopQuery } from "./discovery.js";
+import { discover, isMultiHopQuery, extractAsOfDate } from "./discovery.js";
 import { findFilings, filingDocument } from "./filings.js";
 import { rankDocuments, roleTerms, candidateScore } from "./ranking.js";
 import { extract, terms } from "../../services/engine.js";
@@ -48,30 +48,53 @@ function detectSoftNotFound($) {
   );
 }
 
-function csvToHtmlTable(csvText, url) {
-  const lines = csvText.split(/\r?\n/).filter((l) => l.trim()).slice(0, 800);
-  const parseLine = (line) => {
-    const cells = [];
-    let cur = "", inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') inQ = !inQ;
-      else if (ch === "," && !inQ) {
-        cells.push(cur.trim());
-        cur = "";
-      } else cur += ch;
+function parseCsvRecords(csvText) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQ = false;
+  const s = (csvText || "").replace(/\r\n/g, "\n");
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"') {
+      if (inQ && s[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else {
+        inQ = !inQ;
+      }
+    } else if (ch === "," && !inQ) {
+      row.push(cell.replace(/\s+/g, " ").trim());
+      cell = "";
+    } else if (ch === "\n" && !inQ) {
+      row.push(cell.replace(/\s+/g, " ").trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      cell = "";
+      if (rows.length >= 600) break;
+    } else {
+      cell += ch;
     }
-    cells.push(cur.trim());
-    return cells;
-  };
-  const header = parseLine(lines[0] || "");
-  const rows = lines.slice(1).map(parseLine);
+  }
+  if (cell.trim() || row.some(Boolean)) {
+    row.push(cell.replace(/\s+/g, " ").trim());
+    if (row.some(Boolean)) rows.push(row);
+  }
+  return rows;
+}
+
+function csvToHtmlTable(csvText, url) {
+  const records = parseCsvRecords(csvText);
+  const header = records[0] || [];
+  const rows = records.slice(1);
   const $ = load("<article></article>");
   const isHttpCodes = /http-status-codes/i.test(url);
   if (isHttpCodes) {
     const groups = [
-      ["HTTP Status Codes 4xx-5xx Client and Server Errors", rows.filter((r) => /^[45]\d\d/.test(r[0] || ""))],
-      ["HTTP Status Codes 1xx-3xx Informational, Success, Redirection", rows.filter((r) => /^[123]\d\d/.test(r[0] || ""))],
+      ["HTTP Status Codes 421-451 Client Errors", rows.filter((r) => /^4(2[1-9]|3\d|5\d)$/.test(r[0] || ""))],
+      ["HTTP Status Codes 400-420 Client Errors", rows.filter((r) => /^4(0\d|1\d|20)$/.test(r[0] || ""))],
+      ["HTTP Status Codes 5xx Server Errors", rows.filter((r) => /^5\d\d$/.test(r[0] || ""))],
+      ["HTTP Status Codes 1xx-3xx Informational, Success, Redirection", rows.filter((r) => /^[123]\d\d$/.test(r[0] || ""))],
     ];
     for (const [caption, subset] of groups) {
       if (!subset.length) continue;
@@ -128,13 +151,16 @@ function caselawDocument(page) {
   const title = [data.name_abbreviation || data.name || "Legal Opinion", cite].filter(Boolean).join(" — ");
   const $ = load("<article></article>");
   $("article").append($("<h1>").text(title));
-  for (const op of opinions) {
+  const sortedOps = [...opinions].sort(
+    (a, b) => (a.type === "majority" ? -1 : 1) - (b.type === "majority" ? -1 : 1),
+  );
+  for (const op of sortedOps) {
     const label = [op.type || "opinion", op.author].filter(Boolean).join(" — ");
     $("article").append($("<h2>").text(label));
     const paragraphs = (op.text || "")
-      .split(/\n{2,}|(?<=\.)\n(?=[A-Z\s"'[])/)
+      .split(/\n{2,}|(?<=\.)\n(?=[A-Z\s"'[])|\n(?=[IVX]+\.?\s+[A-Z])/)
       .map((p) => p.replace(/\s+/g, " ").trim())
-      .filter((p) => p.length > 40);
+      .filter((p) => p.length > 35);
     for (const p of paragraphs.length ? paragraphs : [op.text || ""]) {
       $("article").append($("<p>").text(p));
     }
@@ -249,7 +275,11 @@ function links(page) {
   return $("a[href]")
     .slice(0, 200)
     .toArray()
-    .map((el) => [$(el).attr("href"), compact($(el).text())]);
+    .map((el) => {
+      const linkText = compact($(el).text());
+      const ctxText = compact($(el).closest("li,article,tr,.result,div").text()).slice(0, 240);
+      return [$(el).attr("href"), ctxText.length > linkText.length ? `${linkText} ${ctxText}` : linkText];
+    });
 }
 
 export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
@@ -453,6 +483,20 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
     if (source.search_url) endpoint.searchParams.set("q", query);
     const read = await readerFor(endpoint.href, options, fetchPage, deadline);
     const page = await read(endpoint.href);
+    const rolePages = [page];
+    if (source.search_url && options.role && intent.length) {
+      try {
+        const directRole = [...new Set(terms(options.role))].slice(0, 3);
+        const topicWords = intent.filter((w) => !directRole.includes(w)).slice(0, 3);
+        const altQuery = `${query} ${[...topicWords, ...directRole].slice(0, 4).join(" ")}`;
+        const altEndpoint = publicUrl(source.search_url);
+        altEndpoint.searchParams.set("q", altQuery);
+        const altPage = await read(altEndpoint.href);
+        rolePages.push(altPage);
+      } catch {
+        /* fallback to primary search response only */
+      }
+    }
     const docs = [];
     const fetchedPages = [];
     const visited = new Set([page.url]);
@@ -470,32 +514,34 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       const origin = new URL(page.url).origin;
       const candidates = new Map();
       const external = new Map();
-      for (const [href, label] of links(page)) {
-        if (!href || typeof href !== "string" || href.startsWith("#")) continue;
-        try {
-          const next = publicUrl(href, page.url);
-          if (
-            next.href === page.url ||
-            /\.(pdf|zip|png|jpe?g|svg|webp|css|js)$/i.test(next.pathname)
-          ) {
+      for (const sp of rolePages) {
+        for (const [href, label] of links(sp)) {
+          if (!href || typeof href !== "string" || href.startsWith("#")) continue;
+          try {
+            const next = publicUrl(href, page.url);
+            if (
+              next.href === page.url ||
+              /\.(pdf|zip|png|jpe?g|svg|webp|css|js)$/i.test(next.pathname)
+            ) {
+              continue;
+            }
+            if (next.origin !== origin && (!source.search_url || options.account)) {
+              continue;
+            }
+            const pool = next.origin === origin ? candidates : external;
+            const weight = candidateScore(String(label), next.href, words, intent);
+            const prev = pool.get(next.href);
+            if (prev === undefined || weight > prev) {
+              pool.set(next.href, weight);
+            }
+          } catch {
             continue;
           }
-          if (next.origin !== origin && (!source.search_url || options.account)) {
-            continue;
-          }
-          const pool = next.origin === origin ? candidates : external;
-          const weight = candidateScore(String(label), next.href, words, intent);
-          const prev = pool.get(next.href);
-          if (prev === undefined || weight > prev) {
-            pool.set(next.href, weight);
-          }
-        } catch {
-          continue;
         }
       }
       const queue = [...(candidates.size ? candidates : external)]
         .sort((a, b) => b[1] - a[1])
-        .slice(0, options.role ? 10 : 6);
+        .slice(0, options.role ? 20 : 6);
       const errors = [];
       async function worker() {
         while (queue.length && !deadline.aborted) {
@@ -514,7 +560,7 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
           }
         }
       }
-      await Promise.all(Array.from({ length: 3 }, worker));
+      await Promise.all(Array.from({ length: options.role ? 5 : 3 }, worker));
 
       if (fetchedPages.length && !deadline.aborted) {
         const extra = await traverseCitations({

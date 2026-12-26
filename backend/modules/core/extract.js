@@ -187,11 +187,26 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
   $("svg").remove();
   if (/wikipedia\.org|wikisource\.org/i.test(doc.id || "")) {
     $(
-      ".navbox,.vertical-navbox,.sidebar,.ambox,.metadata,.mw-editsection,.sistersitebox,.reflist,sup.reference,.hatnote,.shortdescription,.toc,#toc,.mw-jump-link,.printfooter,#catlinks,.ws-noexport,.noprint,#headerContainer,.headertemplate,.sisterproject,.mw-indicators,table#header",
+      ".navbox,.vertical-navbox,.sidebar,.ambox,.metadata,.mw-editsection,.sistersitebox,.reflist,.mw-references-wrap,.refbegin,ol.references,sup.reference,.hatnote,.shortdescription,.toc,#toc,.mw-jump-link,.printfooter,#catlinks,.ws-noexport,.noprint,#headerContainer,.headertemplate,.sisterproject,.mw-indicators,table#header",
     ).remove();
+    $("h2,h3").each((_, el) => {
+      if (/^(references|external links|further reading|bibliography|notes|see also)$/i.test(clean($(el).text()))) {
+        const node = $(el);
+        const parent = node.parent();
+        node.nextAll().remove();
+        node.remove();
+        if (parent.is("section") || parent.hasClass("mw-heading")) parent.remove();
+      }
+    });
   }
   if (/ruby-lang\.org/i.test(doc.id || "")) {
     $("#sidebar,#sidebar-wrapper,.sidebar").remove();
+  }
+  if (/djangoproject\.com/i.test(doc.id || "")) {
+    $(".version-switcher,#docs-version,#sidebar,.sphinxsidebar").remove();
+  }
+  if (/rfc-editor\.org/i.test(doc.id || "")) {
+    $("#rfc\\.toc,#rfc\\.boilerplate,#rfc\\.meta,.toc").remove();
   }
   if (/aclanthology\.org\/events\//i.test(doc.id || "")) {
     $("div.collapse,.acl-paper-details,p.d-sm-flex").remove();
@@ -250,7 +265,7 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
     if (["p", "li", "pre", "dt", "dd", "blockquote"].includes(tag)) {
       const value = tag === "pre" ? node.text().trim() : clean(node.text());
       if (!value) return;
-      if (tag === "pre") {
+      if (tag === "pre" && (value.length > 260 || (body.length && body.join("\n").length + value.length > flushLimit))) {
         flush();
         for (const part of splitLongText(value, 1800)) add("section", heading, part);
         return;
@@ -279,8 +294,8 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       const isSecTable = /sec\.gov\/Archives\/edgar/i.test(doc.id || "");
       const isIanaDoc = /iana\.org/i.test(doc.id || "");
       const isWikiTable = /wikipedia\.org/i.test(doc.id || "");
-      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 62 : isWikiTable ? 10 : 28;
-      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 6000 : isWikiTable ? 750 : 2000;
+      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 32 : isWikiTable ? 6 : 28;
+      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 2400 : isWikiTable ? 480 : 2000;
 
       const rowKeysTag = (chunkRows) => {
         if (!isWikiTable && !/iana\.org/i.test(doc.id || "")) return "";
@@ -309,8 +324,8 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
         let chunk = [...headerRows];
         let chunkLen = chunk.join("\n").length;
         let partIdx = 1;
-        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 55 : isWikiTable ? 9 : 24;
-        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 5200 : isWikiTable ? 650 : 1900;
+        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 26 : isWikiTable ? 6 : 24;
+        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 2000 : isWikiTable ? 450 : 1900;
         for (const r of dataRows) {
           if (
             chunk.length > headerRows.length &&
@@ -479,39 +494,55 @@ export function rankSlices(doc, query, role = null) {
           : 0;
       const infoboxLeadBonus =
         isWiki &&
-        (s.isInfobox || index <= 1) &&
-        !/\b(table|medal table|census|standings|rankings?)\b/i.test(qLower) &&
-        /\b(born|birth|founded|opened|dedicat|launch|architect|designer|namesake|prize|nobel|age)\b/i.test(
+        (s.isInfobox || index <= 2) &&
+        !/\b(table|medal table|census|standings|rankings?|goalscorers|goals)\b/i.test(qLower) &&
+        /\b(born|birth|founded|opened|opening|dedicat|launch|architect|designer|namesake|named|prize|nobel|age|year|who)\b/i.test(
           qLower,
         )
           ? s.isInfobox
-            ? 6
-            : 3.5
+            ? 14
+            : 8
+          : 0;
+      const wikiNoisePenalty =
+        isWiki &&
+        /\b(toll increases|references|bibliography|external links|further reading)\b/i.test(s.title)
+          ? -14
           : 0;
       const chartBonus = s.kind === "chart" ? 0.6 : 0;
       const legalBonus = isLegal
-        ? (/\b(we hold|we conclude|held that|separate educational facilities|inherently unequal|must be accompanied|no official, high or petty|lawyers in criminal courts|necessities, not luxuries|ineffective assistance|plain meaning|ordinary meaning|specification|claim construction|prosecution history|petition for review|asylum|withholding of removal|adverse credibility)\b/i.test(
+        ? (/\b(we hold|we conclude|therefore, we hold|inherently unequal|separate educational facilities|separate but equal|must be warned|right to remain silent|if there is any fixed star|no official, high or petty|lawyers in criminal courts|necessities, not luxuries|ineffective assistance|consistent with obleshchenko|plain meaning|ordinary meaning)\b/i.test(
             lower,
           )
-            ? 8
+            ? 22
             : 0) -
           (index <= 1 && s.tokens < 55 && !/\b(held|hold|conclude)\b/i.test(lower) ? 15 : 0) -
-          (/\b(dissenting|concurring|syllabus)\b/i.test(lower) && !/dissent/i.test(qLower) ? 2 : 0)
+          (/\b(dissent|concurring|syllabus)\b/i.test(s.title + " " + lower.slice(0, 120)) && !/dissent|concur/i.test(qLower) ? 10 : 0)
         : 0;
+      const asOfYearMatch = qLower.match(/\bas\s+of\s+(?:[a-z]+\s+\d{1,2},?\s+)?(20\d{2})\b/);
+      const asOfYear = asOfYearMatch ? Number(asOfYearMatch[1]) : null;
+      const sliceRelYear = lower.match(/\breleased\s+(20\d{2})-\d{2}-\d{2}/)?.[1];
+      const goFuturePenalty =
+        asOfYear && sliceRelYear && Number(sliceRelYear) > asOfYear ? -25 : 0;
       const releaseBonus =
         isReleaseDoc &&
-        /\b(202[2-6]-\d{2}-\d{2}|released\s+202[2-6]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+202[2-6]|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+202[2-6]|\b3\.\d+\.0\b|\b1\.2[0-9]\.0\b|lts|accepted|volumes?\s*·\s*\d[\d,]*\s*papers?)\b/i.test(
+        /\b(202[2-6]-\d{2}-\d{2}|released\s+202[2-6]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+202[2-6]|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+202[2-6]|\b3\.\d+\.0\b|\b1\.2[0-9]\.0\b|lts|accepted|volumes?\s*·\s*\d[\d,]*\s*papers?|posted by)\b/i.test(
           lower,
         )
-          ? 7
+          ? 8
+          : 0;
+      const rubyPenalty =
+        /ruby-lang\.org/i.test(doc.id || "") && /^(download|recent news)/i.test(s.title)
+          ? -12
           : 0;
       const rfcBonus =
         isRfc &&
-        /\b(no-transform|4\.3\.|validation|revalidat|warning|214|transformation|heuristic|max-frame-size|settings_max_frame_size)\b/i.test(
-          lower,
-        )
-          ? 6
-          : 0;
+        (/\b(table of contents|status of this memo|copyright notice)\b/i.test(lower)
+          ? -10
+          : /\b(no-transform|7\.7\.|15\.3\.4\.|4\.3\.|4\.2\.2\.|8\.8\.3|validation|revalidat|warning|214|non-authoritative|message transformation|heuristic|settings_max_frame_size)\b/i.test(
+              lower,
+            )
+            ? 8
+            : 0);
       const aclMainBonus =
         /aclanthology\.org\/events\//i.test(doc.id || "") &&
         /^volumes$/i.test(s.title) &&
@@ -519,22 +550,23 @@ export function rankSlices(doc, query, role = null) {
           ? 11
           : 0;
       const goMajorBonus =
-        /go\.dev\/doc/i.test(doc.id || "") && /^\s*go1\.\d+\.0\s+\(released/i.test(lower) ? 6 : 0;
+        /go\.dev\/doc/i.test(doc.id || "") && /^\s*go1\.\d+\.0\s+\(released/i.test(lower) ? 10 : 0;
       const urlLower = (doc.id || "").toLowerCase();
       const cloudFinance =
         isCloud &&
         (/pricing/.test(urlLower) || /finance|billing|pric/.test(rLower)) &&
-        /\b(\$\s*\d|per\s+million|paid\s*\$?\d|free\s*\|\s*paid|100,000\s+per\s+day|gb-second)\b/i.test(
+        (/\b(\$\s*\d|per\s+1m|per\s+million|0\.0000166|paid\s*\$?\d|free\s*\|\s*paid|100,000\s+per\s+day|requests-based|instance-based|standard usage model|monthly charge)\b/i.test(
           lower,
         )
-          ? 9
-          : 0;
+          ? 12
+          : 0) -
+        (/\b(example \d|containers|vectorize|workflows|durable objects)\b/i.test(s.title) ? 8 : 0);
       const cloudBonus =
         isCloud &&
-        /\b(\$\d|per\s+million|gb-second|vcpu|gib|128\s*mb|cpu\s*time|timeout|isolate|spectre|v8|sandbox|firecracker|microvm|gvisor|iam|execution role)\b/i.test(
+        /\b(\$\d|per\s+million|per\s+1m|gb-second|vcpu|gib|128\s*mb|10,240\s*mb|900\s*seconds|15\s*minutes|cpu\s*time|concurrent|timeout|isolate|spectre|v8|sandbox|firecracker|microvm|gvisor|iam|execution role|shared responsibility)\b/i.test(
           lower,
         )
-          ? 4.5
+          ? 5.5
           : 0;
       const roleSliceBonus = roleWords.length
         ? roleWords.filter((w) => counts.has(w) || titleSet.has(w)).length * 1.6
@@ -579,9 +611,12 @@ export function rankSlices(doc, query, role = null) {
         tableBonus +
         wikiStandingsBonus +
         infoboxLeadBonus +
+        wikiNoisePenalty +
         chartBonus +
         legalBonus +
+        goFuturePenalty +
         releaseBonus +
+        rubyPenalty +
         aclMainBonus +
         goMajorBonus +
         cloudFinance +

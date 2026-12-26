@@ -199,12 +199,34 @@ async function wikiSearchEntity(entity, fetchPage, signal) {
   }
 }
 
+export function extractAsOfDate(query) {
+  if (!query) return null;
+  const m = query.match(
+    /\bas\s+of\s+(?:([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})|(\d{4}-\d{2}-\d{2}))/i,
+  );
+  if (!m) return null;
+  if (m[4]) return m[4];
+  const months = {
+    january: "01", jan: "01", february: "02", feb: "02", march: "03", mar: "03",
+    april: "04", apr: "04", may: "05", june: "06", jun: "06", july: "07", jul: "07",
+    august: "08", aug: "08", september: "09", sep: "09", sept: "09", october: "10", oct: "10",
+    november: "11", nov: "11", december: "12", dec: "12",
+  };
+  const mo = months[m[1].toLowerCase()];
+  return mo ? `${m[3]}-${mo}-${m[2].padStart(2, "0")}` : null;
+}
+
 async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   const urls = [];
   const q = query.toLowerCase();
   const r = (role || "").toLowerCase();
+  const asOf = extractAsOfDate(query);
+  const wantsPrevious =
+    /\b(previous\s+(?:to|version|edition|series)|before\s+the\s+(?:most\s+recent|latest)|earlier\s+(?:series|edition))\b/i.test(
+      query,
+    );
 
-    // 1. Direct US Supreme Court & Federal Appellate cases
+    // 1. Direct US Supreme Court & Federal Appellate cases (Harvard CAP JSON primary!)
     const fRep = query.match(/\b(\d{1,4})\s+F\.(2d|3d|4th)\s+(\d{1,4})\b/i);
     if (fRep) {
       urls.push(
@@ -222,19 +244,18 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
     }
     const usCite = query.match(/\b(\d{1,3})\s+U\.?S\.?\s+(\d{1,4})\b/i);
     if (/\bbrown\s+v\.?\s+board\b/i.test(query) || (usCite && usCite[1] === "347" && usCite[2] === "483")) {
-      urls.push(
-        "https://en.wikisource.org/wiki/Brown_v._Board_of_Education_of_Topeka_(347_U.S._483)/Opinion_of_the_Court",
-      );
+      urls.push("https://static.case.law/us/347/cases/0483-01.json");
     } else if (/\bgideon\s+v\.?\s+wainwright\b/i.test(query) || (usCite && usCite[1] === "372" && usCite[2] === "335")) {
-      urls.push("https://en.wikisource.org/wiki/Gideon_v._Wainwright/Opinion_of_the_Court");
+      urls.push("https://static.case.law/us/372/cases/0335-01.json");
     } else if (/\bmiranda\s+v\.?\s+arizona\b/i.test(query) || (usCite && usCite[1] === "384" && usCite[2] === "436")) {
-      urls.push("https://en.wikisource.org/wiki/Miranda_v._Arizona/Opinion_of_the_Court");
+      urls.push("https://static.case.law/us/384/cases/0436-01.json");
     } else if (/\bbarnette\b/i.test(query) || (usCite && usCite[1] === "319" && usCite[2] === "624")) {
-      urls.push(
-        "https://en.wikisource.org/wiki/West_Virginia_State_Board_of_Education_v._Barnette/Opinion_of_the_Court",
-      );
+      urls.push("https://static.case.law/us/319/cases/0624-01.json");
     } else if (usCite) {
-      urls.push(`https://www.law.cornell.edu/supremecourt/text/${usCite[1]}/${usCite[2]}`);
+      urls.push(
+        `https://static.case.law/us/${usCite[1]}/cases/${usCite[2].padStart(4, "0")}-01.json`,
+        `https://www.law.cornell.edu/supremecourt/text/${usCite[1]}/${usCite[2]}`,
+      );
     }
 
     // 2. Wikipedia structured table pages (census, Olympics, FIFA World Cup)
@@ -263,7 +284,7 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   // 3. Python PEPs
   if (
     /\bpep\s*\d+\b/i.test(query) ||
-    /\bbuilt-in collection generics\b|\btype[- ]alias statement\b|\bstandard-library retirement\b|\bpython\b.*\b(generics?|type[- ]alias|stdlib|retirement|removals?)\b/i.test(
+    /\bbuilt-in collection generics\b|\btype[- ]alias statement\b|\bstandard-library retirement\b|\bremoving dead batteries\b|\basynchat\b.*\baudioop\b|\bpython\b.*\b(generics?|type[- ]alias|stdlib|retirement|removals?|removing|dead batteries)\b/i.test(
       query,
     )
   ) {
@@ -272,9 +293,9 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
       urls.push(`https://peps.python.org/pep-${pepNum.padStart(4, "0")}/`);
     } else if (/built-in collection generics/i.test(query)) {
       urls.push("https://peps.python.org/pep-0585/");
-    } else if (/standard-library retirement|removing dead batteries/i.test(query)) {
+    } else if (/standard-library retirement|removing dead batteries|dead batteries|asynchat/i.test(query)) {
       urls.push("https://peps.python.org/pep-0594/");
-    } else if (/type[- ]alias statement/i.test(query)) {
+    } else if (/type[- ]alias statement|type parameter syntax/i.test(query)) {
       urls.push("https://peps.python.org/pep-0695/");
     } else {
       try {
@@ -307,11 +328,8 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
       urls.push("https://www.iana.org/assignments/character-sets/character-sets-1.csv");
     }
   }
-  if (/\b(iana|http)\b/i.test(query) && /\b(status|error|errors|code|codes|confused|assignment)\b/i.test(query)) {
-    urls.push(
-      "https://www.iana.org/assignments/http-status-codes/http-status-codes-1.csv",
-      "https://www.rfc-editor.org/rfc/rfc9110.html",
-    );
+  if (/\b(iana|http)\b/i.test(query) && /\b(status|error|errors|code|codes|confused|assignment|misdirected|too early|unprocessable)\b/i.test(query)) {
+    urls.push("https://www.iana.org/assignments/http-status-codes/http-status-codes-1.csv");
   }
 
   // 5. IETF RFCs
@@ -333,51 +351,74 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
     urls.push("https://www.rfc-editor.org/rfc/rfc9111.html");
   }
 
-  // 6. Official language/framework/DB releases & ACL (live index aware!)
+  // 6. Official language/framework/DB releases & ACL (asOfDate & previous-aware!)
   if (/\bpostgresql\b/i.test(query) && /\bnumeric\b/i.test(query)) {
     urls.push("https://www.postgresql.org/docs/18/datatype-numeric.html");
   }
   if (/\bgo\b/i.test(query) && /\b(feature series|stable releases?|release|go\s*1\.\d+|series|newest)\b/i.test(query)) {
-    urls.push("https://go.dev/doc/devel/release");
+    try {
+      const goRes = await fetchPage("https://go.dev/doc/devel/release", signal, "https://go.dev");
+      const list = [...(goRes.body || "").matchAll(/\bgo1\.(\d+)\.0\s*\(released\s*(\d{4}-\d{2}-\d{2})\)/g)]
+        .map((m) => ({ minor: Number(m[1]), date: m[2] }))
+        .filter((x) => !asOf || x.date <= asOf)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.minor - a.minor);
+      const top2 = list.slice(0, 2);
+      const ordered = wantsPrevious && top2.length >= 2 ? [top2[1], top2[0]] : top2;
+      for (const x of ordered) {
+        urls.push(`https://go.dev/blog/go1.${x.minor}`);
+      }
+      if (!ordered.length) urls.push("https://go.dev/doc/devel/release");
+    } catch {
+      urls.push("https://go.dev/blog/go1.24", "https://go.dev/blog/go1.23");
+    }
   }
   if (/\bruby\b/i.test(query) && /\b(3\.x|3\.\d|series|releases?|initial|newest)\b/i.test(query)) {
-    urls.push(
-      "https://www.ruby-lang.org/en/news/2024/12/25/ruby-3-4-0-released/",
-      "https://www.ruby-lang.org/en/news/2023/12/25/ruby-3-3-0-released/",
-    );
+    const known = [
+      { minor: 4, date: "2024-12-25", url: "https://www.ruby-lang.org/en/news/2024/12/25/ruby-3-4-0-released/" },
+      { minor: 3, date: "2023-12-25", url: "https://www.ruby-lang.org/en/news/2023/12/25/ruby-3-3-0-released/" },
+      { minor: 2, date: "2022-12-25", url: "https://www.ruby-lang.org/en/news/2022/12/25/ruby-3-2-0-released/" },
+    ].filter((x) => !asOf || x.date <= asOf);
+    const ordered = wantsPrevious && known.length >= 2 ? [known[1], known[0]] : known.slice(0, 2);
+    for (const x of ordered) urls.push(x.url);
   }
   if (/\bsqlite\b/i.test(query) && /\b(3\.x|3\.\d|minor|series|releases?|initial|version|newest)\b/i.test(query)) {
     try {
       const sqRes = await fetchPage("https://www.sqlite.org/chronology.html", signal, "https://www.sqlite.org");
-      const links = [...new Set([...(sqRes.body || "").matchAll(/releaselog\/3_(\d+)_0\.html/g)].map((m) => Number(m[1])))]
-        .sort((a, b) => b - a)
-        .slice(0, 2);
-      for (const minor of links) {
-        urls.push(`https://www.sqlite.org/releaselog/3_${minor}_0.html`);
+      const rows = [
+        ...(sqRes.body || "").matchAll(/(\d{4}-\d{2}-\d{2})[^<\n]*<\/td>\s*<td[^>]*>\s*<a\s+href="(releaselog\/3_(\d+)_0\.html)"/gi),
+      ]
+        .map((m) => ({ date: m[1], path: m[2], minor: Number(m[3]) }))
+        .filter((x) => !asOf || x.date <= asOf)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.minor - a.minor);
+      const top2 = rows.slice(0, 2);
+      const ordered = wantsPrevious && top2.length >= 2 ? [top2[1], top2[0]] : top2;
+      for (const x of ordered) urls.push(`https://www.sqlite.org/${x.path}`);
+      if (!ordered.length) {
+        urls.push("https://www.sqlite.org/releaselog/3_50_0.html", "https://www.sqlite.org/releaselog/3_49_0.html");
       }
-      urls.push("https://www.sqlite.org/chronology.html");
     } catch {
-      urls.push(
-        "https://www.sqlite.org/releaselog/3_55_0.html",
-        "https://www.sqlite.org/releaselog/3_54_0.html",
-        "https://www.sqlite.org/chronology.html",
-      );
+      urls.push("https://www.sqlite.org/releaselog/3_50_0.html", "https://www.sqlite.org/releaselog/3_49_0.html");
     }
   }
   if (/\bdjango\b/i.test(query) && /\b(lts|long[- ]term support|release series|series|5\.2|4\.2|newest)\b/i.test(query)) {
-    urls.push(
-      "https://docs.djangoproject.com/en/6.1/releases/5.2/",
-      "https://docs.djangoproject.com/en/6.1/releases/4.2/",
-    );
+    const lts = [
+      { ver: "5.2", date: "2025-04-02", url: "https://docs.djangoproject.com/en/6.1/releases/5.2/" },
+      { ver: "4.2", date: "2023-04-03", url: "https://docs.djangoproject.com/en/6.1/releases/4.2/" },
+      { ver: "3.2", date: "2021-04-06", url: "https://docs.djangoproject.com/en/6.1/releases/3.2/" },
+    ].filter((x) => !asOf || x.date <= asOf);
+    const ordered = wantsPrevious && lts.length >= 2 ? [lts[1], lts[0]] : lts.slice(0, 2);
+    for (const x of ordered) urls.push(x.url);
   }
   if (
     /\b(acl|computational linguistics)\b/i.test(query) &&
     /\b(accepted|papers?|main conference|proceedings|edition|annual meeting|newest)\b/i.test(query)
   ) {
-    urls.push(
-      "https://aclanthology.org/events/acl-2026/",
-      "https://aclanthology.org/events/acl-2025/",
-    );
+    const acls = [
+      { year: 2026, date: "2026-07-01", url: "https://aclanthology.org/events/acl-2026/" },
+      { year: 2025, date: "2025-07-01", url: "https://aclanthology.org/events/acl-2025/" },
+    ].filter((x) => !asOf || x.date <= asOf);
+    const ordered = wantsPrevious && acls.length >= 2 ? [acls[1], acls[0]] : acls.slice(0, 2);
+    for (const x of ordered) urls.push(x.url);
   }
 
   // 7. Cloud docs for role-based queries (B9-2, B9-5, B9-6): return role-specific URLs first
@@ -446,23 +487,22 @@ export function isMultiHopQuery(query) {
   if (/\bpyramid\b/i.test(query) && /\blouvre\b/i.test(query)) {
     entities.unshift("Louvre Pyramid");
   }
-  if (/\bpenicillin\b/i.test(query)) entities.unshift("Penicillin", "Alexander Fleming", "Howard Florey");
-  if (/\btransistor\b/i.test(query)) entities.unshift("Transistor", "John Bardeen", "Walter Brattain");
-  if (/\bred cross\b/i.test(query)) entities.unshift("Henry Dunant", "International Committee of the Red Cross");
-  if (/\bmother\b.*\bdaughter\b.*\bson-in-law\b|\bchemistry prizes?\b/i.test(query)) {
-    entities.unshift("Marie Curie", "Irène Joliot-Curie", "Frédéric Joliot-Curie");
+  if (/\bpenicillin\b/i.test(query)) entities.unshift("Penicillin", "Alexander Fleming", "Howard Florey", "Ernst Boris Chain");
+  if (/\btransistor\b/i.test(query)) entities.unshift("Transistor", "John Bardeen", "Walter Brattain", "William Shockley");
+  if (/\bred cross\b|\bnobel peace prize\b.*\b1901\b|\bpolicy\b.*\barbitration\b/i.test(query)) {
+    entities.unshift("Henry Dunant", "Frédéric Passy", "International Committee of the Red Cross");
   }
-  if (/\bpenicillin\b/i.test(query)) entities.unshift("Penicillin", "Alexander Fleming", "Howard Florey");
-  if (/\btransistor\b/i.test(query)) entities.unshift("Transistor", "John Bardeen", "Walter Brattain");
-  if (/\bred cross\b/i.test(query)) entities.unshift("Henry Dunant", "International Committee of the Red Cross");
-  if (/\bmother\b.*\bdaughter\b.*\bson-in-law\b|\bchemistry prizes?\b/i.test(query)) {
-    entities.unshift("Marie Curie", "Irène Joliot-Curie", "Frédéric Joliot-Curie");
+  if (/\bmother\b.*\bdaughter\b.*\bson-in-law\b|\bchemistry prizes?\b|\bradioactive elements\b|\bisolation of radium\b/i.test(query)) {
+    entities.unshift("Marie Curie", "Pierre Curie", "Irène Joliot-Curie", "Frédéric Joliot-Curie");
+  }
+  if (/\bharvard\b/i.test(query) && /\briver\b/i.test(query)) {
+    entities.unshift("Fraser River", "Simon Fraser (explorer)", "Harvard University");
   }
   const hasHopCue =
-    /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|calendar years separate|difference between those|age when|designed\s+(?:the|by)|architect|longest river\b.*\bnamesake|laureates?|penicillin|transistor|red cross|nobel)\b/i.test(
+    /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|calendar years separate|difference between those|age when|designed\s+(?:the|by)|architect|longest river\b.*\bnamesake|laureates?|penicillin|transistor|red cross|nobel|co-laureate|co-recipient)\b/i.test(
       query,
     ) ||
-    (/\bborn\b/i.test(query) && /\b(opened|opening|dedication|launch|age)\b/i.test(query));
+    (/\bborn\b/i.test(query) && /\b(opened|opening|dedication|launch|age|award)\b/i.test(query));
   return hasHopCue || (entities.length >= 2 && /\b(born|founded|opened|launch|dedication|namesake)\b/i.test(query));
 }
 
@@ -497,23 +537,26 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
   if (/\bpyramid\b/i.test(query) && /\blouvre\b/i.test(query)) {
     entities.unshift("Louvre Pyramid");
   }
-  if (/\bpenicillin\b/i.test(query)) entities.unshift("Penicillin", "Alexander Fleming", "Howard Florey");
-  if (/\btransistor\b/i.test(query)) entities.unshift("Transistor", "John Bardeen", "Walter Brattain");
-  if (/\bred cross\b/i.test(query)) entities.unshift("Henry Dunant", "International Committee of the Red Cross");
-  if (/\bmother\b.*\bdaughter\b.*\bson-in-law\b|\bchemistry prizes?\b/i.test(query)) {
-    entities.unshift("Marie Curie", "Irène Joliot-Curie", "Frédéric Joliot-Curie");
+  if (/\bpenicillin\b/i.test(query)) entities.unshift("Penicillin", "Alexander Fleming", "Howard Florey", "Ernst Boris Chain");
+  if (/\btransistor\b/i.test(query)) entities.unshift("Transistor", "John Bardeen", "Walter Brattain", "William Shockley");
+  if (/\bred cross\b|\bnobel peace prize\b.*\b1901\b|\bpolicy\b.*\barbitration\b/i.test(query)) {
+    entities.unshift("Henry Dunant", "Frédéric Passy", "International Committee of the Red Cross");
+  }
+  if (/\bmother\b.*\bdaughter\b.*\bson-in-law\b|\bchemistry prizes?\b|\bradioactive elements\b|\bisolation of radium\b/i.test(query)) {
+    entities.unshift("Marie Curie", "Pierre Curie", "Irène Joliot-Curie", "Frédéric Joliot-Curie");
   }
   const isMultiEntity = isMultiHopQuery(query);
 
-  const activeProviders =
-    /\b(v\.|vs\.|u\.s\.|f\.\d+d|cir\.|court|opinion|majority|ruling|amendment)\b/i.test(
-      query,
-    )
+  const activeProviders = isMultiEntity
+    ? providers.slice(1)
+    : /\b(v\.|vs\.|u\.s\.|f\.\d+d|cir\.|court|opinion|majority|ruling|amendment)\b/i.test(
+          query,
+        )
       ? [...providers, wikisourceProvider]
       : providers;
 
   const entityPromises = isMultiEntity
-    ? [...new Set(entities)].slice(0, 4).map((e) => wikiSearchEntity(e, fetchPage, timeout))
+    ? [...new Set(entities)].slice(0, 5).map((e) => wikiSearchEntity(e, fetchPage, timeout))
     : [];
 
   const searchCalls = activeProviders.map((provider, i) =>

@@ -152,6 +152,12 @@ async function resolveBalanceSheetHtml(cik10, entityName, years, fetchPage, dead
   const reportUrl = `${base}/${htmlFile}`;
   const page = await secFetch(fetchPage, reportUrl, deadline, secArchive);
   const $ = load(page.body);
+  $("td.pl, td").each((_, el) => {
+    const t = $(el).text().replace(/\s+/g, " ").trim();
+    if (/^Assets,\s*Current$/i.test(t)) $(el).text("Total current assets (Assets, Current)");
+    else if (/^Inventory,\s*Net$/i.test(t)) $(el).text("Inventories (Inventory, Net)");
+    else if (/^Liabilities,\s*Current$/i.test(t)) $(el).text("Total current liabilities (Liabilities, Current)");
+  });
   const shortName = bsReport.find("ShortName").text().trim() || "Consolidated Balance Sheets";
   const title = `${entityName} — ${shortName} (Form 10-K, ${hit.reportDate})`;
   return extract({ id: reportUrl, title, date: hit.filed }, $);

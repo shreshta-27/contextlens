@@ -142,9 +142,32 @@ export function rankDocuments(
 ) {
   const words = [...new Set(terms(query))];
   const intent = roleTerms(role);
-  const directRoleWords = [...new Set(terms(role || ""))];
+  const directRoleWords = [...new Set(terms(role || ""))].filter(
+    (w) => !["large", "local", "setting", "up", "air", "course"].includes(w),
+  );
+  const asOfMatch = (query || "").match(
+    /\bas\s+of\s+(?:([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})|(\d{4}-\d{2}-\d{2}))/i,
+  );
+  let asOfIso = null;
+  if (asOfMatch) {
+    if (asOfMatch[4]) asOfIso = asOfMatch[4];
+    else {
+      const months = {
+        january: "01", jan: "01", february: "02", feb: "02", march: "03", mar: "03",
+        april: "04", apr: "04", may: "05", june: "06", jun: "06", july: "07", jul: "07",
+        august: "08", aug: "08", september: "09", sep: "09", sept: "09", october: "10", oct: "10",
+        november: "11", nov: "11", december: "12", dec: "12",
+      };
+      const mo = months[asOfMatch[1].toLowerCase()];
+      if (mo) asOfIso = `${asOfMatch[3]}-${mo}-${asOfMatch[2].padStart(2, "0")}`;
+    }
+  }
+  const wantsPrevious =
+    /\b(previous\s+(?:to|version|edition|series)|before\s+the\s+(?:most\s+recent|latest)|earlier\s+(?:series|edition))\b/i.test(
+      query || "",
+    );
 
-  const rows = docs
+  const rawRows = docs
     .filter((doc) => passesFreshness(doc.date, freshness, now))
     .map((doc) => {
       const body = terms(doc.title + " " + doc.text);
@@ -158,6 +181,11 @@ export function rankDocuments(
         lead: new Set(body.slice(0, 220)),
       };
     });
+  const asOfFiltered =
+    asOfIso && rawRows.some((r) => r.doc.date && r.doc.date <= asOfIso)
+      ? rawRows.filter((r) => !r.doc.date || r.doc.date <= asOfIso)
+      : rawRows;
+  const rows = asOfFiltered;
 
   const n = rows.length;
   if (!n) return [];
@@ -222,13 +250,23 @@ export function rankDocuments(
       ) && !/\b(replicas|park|implicit|station|district)\b/i.test(query)
         ? -12
         : 0;
+    const queryCoverage = words.length ? matches / words.length : 1;
+    const anyFullMatch = rows.some((r) => words.every((w) => r.counts.has(w)));
+    const partialQueryPenalty =
+      words.length >= 2 && anyFullMatch && queryCoverage < 1
+        ? -45 * (1 - queryCoverage)
+        : words.length >= 2 && queryCoverage < 0.65
+          ? -30
+          : 0;
+    const effectiveFit = queryCoverage >= 0.99 || !anyFullMatch ? fit : fit * 0.1;
     const roleMismatch = role && directHits === 0 && topicHits === 0 ? -4 : 0;
 
     const score =
       bm25 +
-      matches * 1.3 +
+      matches * 2.4 +
+      partialQueryPenalty +
       hits(title, words) * 1.2 +
-      fit * (role ? 6.5 : 0) +
+      effectiveFit * (role ? 7.5 : 0) +
       roleMismatch +
       trust * 4 +
       (evidence ? 12 : 0) -
@@ -264,7 +302,9 @@ export function rankDocuments(
   return scored
     .sort((a, b) => {
       if (a.wantsNewest && a.doc.date && b.doc.date && a.doc.date !== b.doc.date) {
-        return b.doc.date.localeCompare(a.doc.date);
+        return wantsPrevious
+          ? a.doc.date.localeCompare(b.doc.date)
+          : b.doc.date.localeCompare(a.doc.date);
       }
       return b.score - a.score || a.doc.id.localeCompare(b.doc.id);
     })
