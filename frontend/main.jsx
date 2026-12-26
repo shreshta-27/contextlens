@@ -1,0 +1,1 @@
+import React from "react";import {createRoot} from "react-dom/client";import {BrowserRouter} from "react-router-dom";import App from "./src/App.jsx";import "@fontsource-variable/inter";import "./src/styles/workspace.css";createRoot(document.getElementById("root")).render(<BrowserRouter><App/></BrowserRouter>)

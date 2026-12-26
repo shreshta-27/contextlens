@@ -1,0 +1,1 @@
+import {Router} from "express";import {searchController} from "../controllers/search.js";export function searchRoutes(base,live){const router=Router();for(const name of ["find","inspect","open"]) router.post("/"+name,searchController(name,base,live)); return router}

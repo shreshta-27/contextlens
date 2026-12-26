@@ -1,6 +1,13 @@
 # ContextLens · Search playground, live retrieval and access
 
-The default collection searches five fictional Atlas documents on your computer. Live web mode reads documents on demand. Neither mode needs MongoDB or API keys.
+The playground starts with five fictional Atlas documents. The agent API defaults to web discovery. Neither mode needs MongoDB or API keys.
+
+## Module 4 checks
+
+1. Choose **Web search**. Enter a public query such as "Mount Fuji elevation metres" without a URL. Inspect the top matches and compare the evidence with the original source. Public queries can go to Brave Search, Bing and Wikipedia. Search coverage depends on availability, rate limits and page layout.
+2. Open **API explorer** and check that the web request omits source, account and collection. Atlas samples now require the explicit field `"collection":"atlas"`. Supplied sites and account searches stay separate from general discovery.
+3. Change role and check the result explanations. Scores combine BM25, title and role matches, freshness and evidence signals. The trust value is a heuristic. No relevance ranking guarantees the answer.
+4. Run `npm test` for offline provider fixtures and regression tests. With the development server running, use `$env:TEST_DISCOVERY="1"; npm run test:browser` in PowerShell to test live web discovery.
 
 ## Module 3 checks
 
@@ -17,7 +24,7 @@ The browser uses an isolated Chrome instance with same-origin GET requests for s
 
 1. Click **Live web**, **Try benchmark guide**, then **Search**. Expect a result from hack.produck.dev. Select **Outline** and open a practice prompt. Check the citation against the original page.
 2. Switch **Single page** to **Page + links**. Search again to rank the starting page and up to six same-origin links. Inaccessible links may be skipped.
-3. Use **Search endpoint** with a public GET search URL. The API sets the q parameter and accepts HTML anchors, JSON result arrays, or objects with results or items arrays. Only same-origin links are fetched. Confirm source.search_url in the API explorer.
+3. Use **Search endpoint** with a public GET search URL. The API sets the q parameter and accepts HTML anchors, JSON result arrays, or objects with results, items, hits or links arrays. Public directories with only external matches use new cookie jars for each external page. Account searches and Page + links always stay on the selected origin. Confirm source.search_url in the API explorer.
 4. Try http://127.0.0.1/ in Single page mode. Expect an explicit rejection. Try a login-only page or an unsupported file and check the error state.
 5. Return to **Atlas collection** and run the original smoke cases below. History only stores sample searches. Do not supply secrets or signed URLs. Queries in endpoint mode go to the selected website.
 
@@ -60,7 +67,7 @@ For the production build, stop the dev server, run `npm run build` and then `npm
 - The optional organizer smoke check uses Git Bash, Node and the official [runner](https://hack.produck.dev/flame/run-benchmark.sh). Save it outside the repository. Stop the development server first and run the following in Git Bash with the correct path.
 
 ```bash
-MODE=check PORT=8787 ENGINE_CMD="node server/index.js" QUERY="Atlas API rate limits" bash /path/to/run-benchmark.sh
+MODE=check PORT=8787 ENGINE_CMD="node server/index.js" QUERY="Mount Fuji elevation metres" bash /path/to/run-benchmark.sh
 ```
 
 Use local check mode only. To include the live guide in browser tests, set TEST_LIVE=1 before running npm run test:browser.
