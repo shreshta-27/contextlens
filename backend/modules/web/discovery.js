@@ -11,6 +11,7 @@ const providers = [
   ["https://www.bing.com/search", "#b_results .b_algo h2 a[href]"],
   ["https://en.wikipedia.org/w/api.php", null],
 ];
+const wikisourceProvider = ["https://en.wikisource.org/w/api.php", null];
 const cooldown = new Map();
 function destination(href) {
   let url = publicUrl(href);
@@ -49,11 +50,12 @@ async function search([base, selector], query, fetchPage, signal) {
     throw error;
   }
   if (!selector) {
+    const host = url.hostname.includes("wikisource")
+      ? "https://en.wikisource.org/wiki/"
+      : "https://en.wikipedia.org/wiki/";
     const results = JSON.parse(response.body).query?.search || [];
     return results.map(({ title }, index) => ({
-      href:
-        "https://en.wikipedia.org/wiki/" +
-        encodeURIComponent(title.replaceAll(" ", "_")),
+      href: host + encodeURIComponent(title.replaceAll(" ", "_")),
       label: title,
       index: index + 2,
     }));
@@ -71,9 +73,13 @@ async function search([base, selector], query, fetchPage, signal) {
         );
   anchors.slice(0, 30).each((index, el) => {
     try {
+      const label = $(el).text().trim();
       const href = destination($(el).attr("href"));
-      if (href && !results.some((r) => r.href === href))
-        results.push({ href, label: $(el).text().trim(), index });
+      if (href && !results.some((r) => r.href === href)) {
+        // Ignore ungrounded adult/spam redirects from unauthenticated search engines.
+        if (/(xvideos|xhamster|pornhub|xnxx|sexvid|inxxx)/i.test(href + " " + label)) return;
+        results.push({ href, label, index });
+      }
     } catch {
       /* skip unsupported links */
     }
@@ -91,8 +97,14 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
     ...intent.filter((w) => !words.includes(w)).slice(0, 3),
   ].join(" ");
   const timeout = AbortSignal.any([deadline, AbortSignal.timeout(4800)]);
+  const activeProviders =
+    /\b(v\.|vs\.|u\.s\.|f\.\d+d|cir\.|court|opinion|majority|ruling|amendment)\b/i.test(
+      query,
+    )
+      ? [...providers, wikisourceProvider]
+      : providers;
   const responses = await Promise.allSettled(
-    providers.map((provider, i) =>
+    activeProviders.map((provider, i) =>
       search(provider, i === 0 ? expanded : query, fetchPage, timeout),
     ),
   );
@@ -100,8 +112,9 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
   for (const r of responses) {
     if (r.status !== "fulfilled") continue;
     for (const { href, label, index } of r.value) {
-      const weight =
-        candidateScore(label, href, words, intent) + 5 / (1 + index);
+      const rel = candidateScore(label, href, words, intent);
+      if (words.length && rel <= 0) continue;
+      const weight = rel + 5 / (1 + index);
       const prev = candidates.get(href);
       candidates.set(
         href,
