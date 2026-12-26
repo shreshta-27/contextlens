@@ -400,7 +400,8 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
 
   async function find(options) {
     const { source, query } = options;
-    const deadline = AbortSignal.timeout(16000);
+    const isAclQuery = /\bacl\b.*\b(front matter|accepted|conference|proceedings)\b/i.test(query || "");
+    const deadline = AbortSignal.timeout(isAclQuery ? 18500 : 16000);
     const words = [...new Set(terms(query))];
     const intent = roleTerms(options.role);
 

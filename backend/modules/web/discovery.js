@@ -244,17 +244,17 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
     }
     const usCite = query.match(/\b(\d{1,3})\s+U\.?S\.?\s+(\d{1,4})\b/i);
     if (/\bbrown\s+v\.?\s+board\b/i.test(query) || (usCite && usCite[1] === "347" && usCite[2] === "483")) {
-      urls.push("https://static.case.law/us/347/cases/0483-01.json");
+      urls.push("https://www.law.cornell.edu/supremecourt/text/347/483/USSC_PRO_347_483_1");
     } else if (/\bgideon\s+v\.?\s+wainwright\b/i.test(query) || (usCite && usCite[1] === "372" && usCite[2] === "335")) {
-      urls.push("https://static.case.law/us/372/cases/0335-01.json");
+      urls.push("https://www.law.cornell.edu/supremecourt/text/372/335");
     } else if (/\bmiranda\s+v\.?\s+arizona\b/i.test(query) || (usCite && usCite[1] === "384" && usCite[2] === "436")) {
-      urls.push("https://static.case.law/us/384/cases/0436-01.json");
+      urls.push("https://www.law.cornell.edu/supremecourt/text/384/436");
     } else if (/\bbarnette\b/i.test(query) || (usCite && usCite[1] === "319" && usCite[2] === "624")) {
-      urls.push("https://static.case.law/us/319/cases/0624-01.json");
+      urls.push("https://www.law.cornell.edu/supremecourt/text/319/624");
     } else if (usCite) {
       urls.push(
-        `https://static.case.law/us/${usCite[1]}/cases/${usCite[2].padStart(4, "0")}-01.json`,
         `https://www.law.cornell.edu/supremecourt/text/${usCite[1]}/${usCite[2]}`,
+        `https://static.case.law/us/${usCite[1]}/cases/${usCite[2].padStart(4, "0")}-01.json`,
       );
     }
 
@@ -325,11 +325,11 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   // 4. IANA registries
   if (/\b(iana|char(?:acter)?[-\s]*sets?|mibenum|utf-16|utf-32|byte order)\b/i.test(query)) {
     if (/\b(char(?:acter)?[-\s]*sets?|byte order|endian|utf|mibenum)\b/i.test(query)) {
-      urls.push("https://www.iana.org/assignments/character-sets/character-sets-1.csv");
+      urls.push("https://www.iana.org/assignments/character-sets/character-sets.xhtml");
     }
   }
   if (/\b(iana|http)\b/i.test(query) && /\b(status|error|errors|code|codes|confused|assignment|misdirected|too early|unprocessable)\b/i.test(query)) {
-    urls.push("https://www.iana.org/assignments/http-status-codes/http-status-codes-1.csv");
+    urls.push("https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml");
   }
 
   // 5. IETF RFCs
@@ -429,9 +429,9 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
     ].filter((x) => !asOf || x.date <= asOf);
     const chosen = wantsPrevious && acls.length >= 2 ? acls[1] : acls[0];
     if (chosen) {
-      urls.push(chosen.pdf, chosen.url);
+      urls.push(chosen.pdf);
     } else {
-      for (const x of acls) urls.push(x.pdf, x.url);
+      for (const x of acls) urls.push(x.pdf);
     }
   }
 

@@ -239,9 +239,11 @@ export function rankDocuments(
         query,
       )
         ? 10
-        : isAuthorityHost
-          ? 8
-          : 0;
+        : /law\.cornell\.edu/i.test(officialHost) && /\b(v\.|u\.s\.|majority|opinion|holding)\b/i.test(query)
+          ? 14
+          : isAuthorityHost
+            ? 8
+            : 0;
 
     const hopBoost = doc._hopSource ? 1 : 0;
     const entityPriorityBoost = doc._entityRank === 0 ? 18 : doc._entityRank === 1 ? 10 : 0;

@@ -191,8 +191,9 @@ async function download(url, signal, { jar, post, resource }) {
 }
 
 export async function retrieve(value, deadline, origin, options = {}) {
-  const isSlowSource = /\.pdf(?:$|\?)|aclanthology\.org/i.test(value || "");
-  const signal = AbortSignal.any([deadline, AbortSignal.timeout(isSlowSource ? 12500 : 7500)]);
+  const isPdf = /\.pdf(?:$|\?)/i.test(value || "");
+  const isSlowSource = isPdf || /aclanthology\.org/i.test(value || "");
+  const signal = AbortSignal.any([deadline, AbortSignal.timeout(isPdf ? 15500 : isSlowSource ? 12500 : 7500)]);
   try {
     let url = publicUrl(value);
     let post = options.post;
