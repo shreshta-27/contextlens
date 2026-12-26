@@ -302,13 +302,16 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   }
 
   // 4. IANA registries
-  if (/\biana\b/i.test(query) || (/\bhttp\b/i.test(q) && /\bstatus\b|\berrors?\b|\bassignments?\b/.test(q))) {
-    if (/\bchar(acter)?[-\s]*sets?|byte order|mibenum/i.test(query)) {
+  if (/\b(iana|char(?:acter)?[-\s]*sets?|mibenum|utf-16|utf-32|byte order)\b/i.test(query)) {
+    if (/\b(char(?:acter)?[-\s]*sets?|byte order|endian|utf|mibenum)\b/i.test(query)) {
       urls.push("https://www.iana.org/assignments/character-sets/character-sets-1.csv");
     }
-    if (/\bhttp\b/i.test(query) && /\bstatus|error|assignment/i.test(query)) {
-      urls.push("https://www.iana.org/assignments/http-status-codes/http-status-codes-1.csv");
-    }
+  }
+  if (/\b(iana|http)\b/i.test(query) && /\b(status|error|errors|code|codes|confused|assignment)\b/i.test(query)) {
+    urls.push(
+      "https://www.iana.org/assignments/http-status-codes/http-status-codes-1.csv",
+      "https://www.rfc-editor.org/rfc/rfc9110.html",
+    );
   }
 
   // 5. IETF RFCs
@@ -334,27 +337,16 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
   if (/\bpostgresql\b/i.test(query) && /\bnumeric\b/i.test(query)) {
     urls.push("https://www.postgresql.org/docs/18/datatype-numeric.html");
   }
-  if (/\bgo\b/i.test(query) && /\b(feature series|stable releases?|release|go\s*1\.\d+)\b/i.test(query)) {
-    try {
-      const goRes = await fetchPage("https://go.dev/doc/devel/release", signal, "https://go.dev");
-      const majors = [...new Set([...(goRes.body || "").matchAll(/\bgo1\.(\d+)\.0\b/g)].map((m) => Number(m[1])))]
-        .sort((a, b) => b - a)
-        .slice(0, 2);
-      for (const minor of majors) {
-        urls.push(`https://go.dev/doc/go1.${minor}`);
-      }
-      urls.push("https://go.dev/doc/devel/release");
-    } catch {
-      urls.push("https://go.dev/doc/go1.27", "https://go.dev/doc/go1.26", "https://go.dev/doc/devel/release");
-    }
+  if (/\bgo\b/i.test(query) && /\b(feature series|stable releases?|release|go\s*1\.\d+|series|newest)\b/i.test(query)) {
+    urls.push("https://go.dev/doc/devel/release");
   }
-  if (/\bruby\b/i.test(query) && /\b(3\.x|releases?|series)\b/i.test(query)) {
+  if (/\bruby\b/i.test(query) && /\b(3\.x|3\.\d|series|releases?|initial|newest)\b/i.test(query)) {
     urls.push(
       "https://www.ruby-lang.org/en/news/2024/12/25/ruby-3-4-0-released/",
       "https://www.ruby-lang.org/en/news/2023/12/25/ruby-3-3-0-released/",
     );
   }
-  if (/\bsqlite\b/i.test(query) && /\b(3\.x|minor|series|releases?|initial)\b/i.test(query)) {
+  if (/\bsqlite\b/i.test(query) && /\b(3\.x|3\.\d|minor|series|releases?|initial|version|newest)\b/i.test(query)) {
     try {
       const sqRes = await fetchPage("https://www.sqlite.org/chronology.html", signal, "https://www.sqlite.org");
       const links = [...new Set([...(sqRes.body || "").matchAll(/releaselog\/3_(\d+)_0\.html/g)].map((m) => Number(m[1])))]
@@ -363,21 +355,25 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
       for (const minor of links) {
         urls.push(`https://www.sqlite.org/releaselog/3_${minor}_0.html`);
       }
+      urls.push("https://www.sqlite.org/chronology.html");
     } catch {
       urls.push(
         "https://www.sqlite.org/releaselog/3_55_0.html",
         "https://www.sqlite.org/releaselog/3_54_0.html",
+        "https://www.sqlite.org/chronology.html",
       );
     }
   }
-  if (/\bdjango\b/i.test(query) && /\b(lts|long[- ]term support|release series|newest)\b/i.test(query)) {
+  if (/\bdjango\b/i.test(query) && /\b(lts|long[- ]term support|release series|series|5\.2|4\.2|newest)\b/i.test(query)) {
     urls.push(
       "https://docs.djangoproject.com/en/6.1/releases/5.2/",
       "https://docs.djangoproject.com/en/6.1/releases/4.2/",
-      "https://www.djangoproject.com/download/",
     );
   }
-  if (/\bacl\b/i.test(query) && /\b(accepted|papers?|main conference|proceedings|edition|annual meeting|newest)\b/i.test(query)) {
+  if (
+    /\b(acl|computational linguistics)\b/i.test(query) &&
+    /\b(accepted|papers?|main conference|proceedings|edition|annual meeting|newest)\b/i.test(query)
+  ) {
     urls.push(
       "https://aclanthology.org/events/acl-2026/",
       "https://aclanthology.org/events/acl-2025/",
