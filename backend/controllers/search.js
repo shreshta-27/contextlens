@@ -1,7 +1,18 @@
+import { appendFileSync, mkdirSync } from "node:fs";
 import { documents, find, outline } from "../services/engine.js";
 import { fail } from "../middleware/errors.js";
 import { schemas } from "../validation/search.js";
 import { normalizeWarnings, clampDetail } from "../modules/core/safety.js";
+
+function logTrace(entry) {
+  if (process.env.LENS_TRACE !== "1") return;
+  try {
+    mkdirSync(".local", { recursive: true });
+    appendFileSync(".local/bench-trace.jsonl", JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n");
+  } catch {
+    /* ignore logging failures */
+  }
+}
 
 export function searchController(name, base, live) {
   return async (req, res) => {
@@ -57,6 +68,14 @@ export function searchController(name, base, live) {
       while (Buffer.byteLength(JSON.stringify({ results })) > 65536) {
         results.pop();
       }
+      logTrace({
+        ep: "find",
+        q: data.query,
+        role: data.role,
+        freshness: data.freshness,
+        source: data.source || null,
+        results: results.map((r) => ({ url: r.url, date: r.date, trust: r.trust, title: r.title.slice(0, 60) })),
+      });
       res.set("X-Result-Count", String(results.length));
       return res.json({ results });
     }
@@ -86,6 +105,15 @@ export function searchController(name, base, live) {
       ) {
         list.pop();
       }
+      logTrace({
+        ep: "inspect",
+        url: data.url,
+        q: data.query,
+        mode: doc.rendered ? "browser" : "static",
+        fullTok: doc.fullTokens,
+        top5: list.slice(0, 5).map((s) => ({ tok: s.tokens, kind: s.kind, title: s.title.slice(0, 70) })),
+        warnings: warnings.map((w) => w.code),
+      });
       return res.json({ outline: list, warnings });
     }
 
@@ -95,6 +123,7 @@ export function searchController(name, base, live) {
     }
     const { slice_id, kind, content } = slice;
     const result = { slice_id, kind, content, date, warnings };
+    logTrace({ ep: "open", url: data.url, slice_id, tok: slice.tokens, title: slice.title.slice(0, 70) });
     if (Buffer.byteLength(JSON.stringify(result)) > 262144) {
       return fail(
         res,

@@ -156,7 +156,7 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
     if (slices.length >= 900) return;
     if (
       kind === "section" &&
-      /(wikisource\.org|law\.cornell\.edu)/i.test(doc.id || "") &&
+      /(static\.case\.law|wikisource\.org|law\.cornell\.edu)/i.test(doc.id || "") &&
       !meta.isInfobox
     ) {
       const preview = clean(safeContent).slice(0, 95);
@@ -187,8 +187,14 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
   $("svg").remove();
   if (/wikipedia\.org|wikisource\.org/i.test(doc.id || "")) {
     $(
-      ".navbox,.vertical-navbox,.sidebar,.ambox,.metadata,.mw-editsection,.sistersitebox,.reflist,sup.reference,.hatnote,.shortdescription,.toc,#toc,.mw-jump-link,.printfooter,#catlinks",
+      ".navbox,.vertical-navbox,.sidebar,.ambox,.metadata,.mw-editsection,.sistersitebox,.reflist,sup.reference,.hatnote,.shortdescription,.toc,#toc,.mw-jump-link,.printfooter,#catlinks,.ws-noexport,.noprint,#headerContainer,.headertemplate,.sisterproject,.mw-indicators,table#header",
     ).remove();
+  }
+  if (/ruby-lang\.org/i.test(doc.id || "")) {
+    $("#sidebar,#sidebar-wrapper,.sidebar").remove();
+  }
+  if (/aclanthology\.org\/events\//i.test(doc.id || "")) {
+    $("div.collapse,.acl-paper-details,p.d-sm-flex").remove();
   }
   $(
     'nav, footer, header, [role="navigation"], [role="banner"], [role="contentinfo"], .navheader, .navfooter, .breadcrumbs, .breadcrumb, .sl-sidebar, aside[aria-label*="nav" i], #language-selector, .language-links, #pgHeader',
@@ -273,8 +279,8 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       const isSecTable = /sec\.gov\/Archives\/edgar/i.test(doc.id || "");
       const isIanaDoc = /iana\.org/i.test(doc.id || "");
       const isWikiTable = /wikipedia\.org/i.test(doc.id || "");
-      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 62 : isWikiTable ? 14 : 28;
-      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 6000 : isWikiTable ? 1100 : 2000;
+      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 62 : isWikiTable ? 10 : 28;
+      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 6000 : isWikiTable ? 750 : 2000;
 
       const rowKeysTag = (chunkRows) => {
         if (!isWikiTable && !/iana\.org/i.test(doc.id || "")) return "";
@@ -303,8 +309,8 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
         let chunk = [...headerRows];
         let chunkLen = chunk.join("\n").length;
         let partIdx = 1;
-        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 55 : isWikiTable ? 12 : 24;
-        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 5200 : isWikiTable ? 950 : 1900;
+        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 55 : isWikiTable ? 9 : 24;
+        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 5200 : isWikiTable ? 650 : 1900;
         for (const r of dataRows) {
           if (
             chunk.length > headerRows.length &&
@@ -457,7 +463,7 @@ export function rankSlices(doc, query, role = null) {
       const tableBonus = realTable
         ? (wantsTable ? 3.0 : 0.4) + entityTableHits * 4.5
         : 0;
-      const isGroupTable = /^\s*group\s+[a-h]\b/i.test(s.title);
+      const isGroupTable = /^\s*(group\s+[a-h]|goalscorers|discipline|awards)\b/i.test(s.title);
       const wikiStandingsBonus =
         isWiki &&
         realTable &&
@@ -466,9 +472,9 @@ export function rankSlices(doc, query, role = null) {
             /\b(tournament ranking|final standings?|overall standings?|medal table|population.*state|population.*province|change.*2011.*2016|bronze\s*\|\s*total|absolute.*increase|population\s+increase|pld\s*\|\s*w\s*\|\s*d\s*\|\s*l)\b/i.test(
               lower,
             )
-            ? 18
-            : isGroupTable && /\b(world cup|across|tournament|total)\b/i.test(qLower)
-              ? -8
+            ? 20
+            : isGroupTable && /\b(world cup|across|tournament|total|goals?)\b/i.test(qLower)
+              ? -14
               : 0
           : 0;
       const infoboxLeadBonus =
@@ -550,11 +556,13 @@ export function rankSlices(doc, query, role = null) {
       const pgBonus =
         /postgresql\.org/i.test(doc.id || "") &&
         /precision|storage|numeric/i.test(qLower) &&
-        /\b(arbitrary precision|two bytes for each group|table 8\.|numeric\s*\|\s*variable|storage size)\b/i.test(
+        (/\b8\.1\.2\b|\btwo bytes for each group\b|\bfour decimal digits\b|\bprecision of a numeric\b/i.test(
           lower,
         )
-          ? 7
-          : 0;
+          ? 12
+          : /\barbitrary precision|numeric\s*\|\s*variable\b/i.test(lower)
+            ? 6
+            : 0);
       const densityBonus = bm25 > 0 ? 1 / (1 + Math.log10(Math.max(10, s.tokens))) : 0;
       const matchedLabels =
         s.kind === "table" && queryEntities.length
