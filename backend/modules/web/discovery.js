@@ -489,73 +489,16 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
 }
 
 function enrichMultiEntities(query, baseEntities) {
-  const curated = [];
-  if (/\bbc['’]?s\s+longest\s+river|longest\s+river\b.*\bbritish columbia\b/i.test(query)) {
-    curated.push("Simon Fraser (explorer)", "Fraser River");
-  }
-  if (/\bharvard\b/i.test(query)) {
-    curated.push("Harvard University");
-  }
-  if (/\bpyramid\b/i.test(query) && /\blouvre\b/i.test(query)) {
-    curated.push("I. M. Pei", "Louvre Pyramid");
-  }
-  if (/mus[eé]e d['’]orsay\b/i.test(query)) {
-    curated.push("Musée d'Orsay");
-  }
-  if (/\beiffel\b/i.test(query)) {
-    curated.push("Gustave Eiffel", "Eiffel Tower");
-  }
-  if (/\bstatue of liberty\b/i.test(query)) {
-    curated.push("Statue of Liberty");
-  }
-  if (/\bchandra\b/i.test(query)) {
-    curated.push("Subrahmanyan Chandrasekhar", "Chandra X-ray Observatory");
-  }
-  if (/\bspitzer\b/i.test(query)) {
-    curated.push("Spitzer Space Telescope");
-  }
-  if (/\bbrooklyn bridge\b/i.test(query)) {
-    curated.push("John A. Roebling", "Brooklyn Bridge");
-  }
-  if (/\bgolden gate bridge\b/i.test(query)) {
-    curated.push("Golden Gate Bridge");
-  }
-  if (/\bpenicillin\b/i.test(query)) {
-    if (/\bberlin\b/i.test(query)) curated.push("Ernst Boris Chain");
-    else if (/\badelaide\b/i.test(query)) curated.push("Howard Florey");
-    else if (/\bscottish|lochfield\b/i.test(query)) curated.push("Alexander Fleming");
-    else curated.push("Alexander Fleming", "Howard Florey", "Ernst Boris Chain", "Penicillin");
-  }
-  if (/\btransistor\b/i.test(query)) {
-    if (/\bsuperconductiv|bcs\b/i.test(query)) curated.push("John Bardeen");
-    else if (/\bamoy\b/i.test(query)) curated.push("Walter Brattain");
-    else if (/\blondon\b/i.test(query)) curated.push("William Shockley");
-    else curated.push("John Bardeen", "Walter Brattain", "William Shockley", "Transistor");
-  }
-  if (/\bred cross\b|\bnobel peace prize\b.*\b1901\b|\bgeneva born\b.*\bfounder\b|\bpolicy\b.*\barbitration\b/i.test(query)) {
-    if (/\barbitration\b/i.test(query) && !/\bred cross|geneva\b/i.test(query)) {
-      curated.push("Frédéric Passy", "Henry Dunant");
-    } else if (/\bred cross|geneva|founder\b/i.test(query) && !/\bjoint award\b/i.test(query)) {
-      curated.push("Henry Dunant", "International Committee of the Red Cross");
-    } else {
-      curated.push("International Committee of the Red Cross", "Henry Dunant", "Frédéric Passy");
-    }
-  }
-  if (/\bmother\b.*\bdaughter\b.*\bson-in-law\b|\bchemistry prizes?\b|\bradioactive elements\b|\bisolation of radium\b/i.test(query)) {
-    if (/\bisolation of radium\b|\b1911\b/i.test(query) && !/\bartificial\b/i.test(query)) {
-      curated.push("Marie Curie", "Pierre Curie");
-    } else {
-      curated.push("Irène Joliot-Curie", "Frédéric Joliot-Curie", "Marie Curie", "Pierre Curie");
-    }
-  }
-  if (curated.length) return [...new Set(curated)];
-  return [...new Set(baseEntities.map((e) => (e === "BC" && /\briver\b/i.test(query) ? "Fraser River British Columbia" : e)))];
+  const cleaned = baseEntities.map((e) =>
+    e === "BC" && /\briver\b/i.test(query) ? "British Columbia longest river" : e,
+  );
+  return [...new Set(cleaned)];
 }
 
 export function isMultiHopQuery(query) {
   const entities = enrichMultiEntities(query, extractMultiEntities(query));
   const hasHopCue =
-    /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|year founded|founded|calendar years separate|difference between those|age when|designed\s+(?:the|by)|original\s+.*\bdesigner|architect|longest river\b.*\bnamesake|laureates?|penicillin|transistor|red cross|nobel|co-laureate|co-recipient)\b/i.test(
+    /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|year founded|founded|calendar years separate|difference between those|age when|designed\s+(?:the|by)|original\s+.*\bdesigner|architect|longest river\b.*\bnamesake|laureates?|co-laureate|co-recipient)\b/i.test(
       query,
     ) ||
     (/\bborn\b/i.test(query) && /\b(opened|opening|founded|dedication|launch|age|award)\b/i.test(query));
@@ -572,15 +515,11 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
     query,
     ...intent.filter((w) => !words.includes(w)).slice(0, 3),
   ].join(" ");
-  const isCuratedNobel =
-    /\b(penicillin|transistor|red cross|radium|radioactive elements|joliot|curie|bardeen|shockley|brattain|fleming|florey|chain|dunant|passy)\b/i.test(
-      query,
-    );
-  const laureates = isCuratedNobel
-    ? []
-    : await discoverLaureates(query, fetchPage, AbortSignal.any([deadline, AbortSignal.timeout(4200)])).catch(
-        () => [],
-      );
+  const laureates = await discoverLaureates(
+    query,
+    fetchPage,
+    AbortSignal.any([deadline, AbortSignal.timeout(4200)]),
+  ).catch(() => []);
   if (laureates.length) return laureates;
   const timeout = AbortSignal.any([deadline, AbortSignal.timeout(4800)]);
 
@@ -595,7 +534,7 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
   const isMultiEntity = isMultiHopQuery(query);
 
   const activeProviders = isMultiEntity
-    ? []
+    ? providers.slice(1)
     : /\b(v\.|vs\.|u\.s\.|f\.\d+d|cir\.|court|opinion|majority|ruling|amendment)\b/i.test(
           query,
         )
@@ -603,7 +542,7 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
       : providers;
 
   const entityPromises = isMultiEntity
-    ? entities.slice(0, 5).map((e) => wikiSearchEntity(e, fetchPage, timeout))
+    ? entities.slice(0, 4).map((e) => wikiSearchEntity(e, fetchPage, timeout))
     : [];
 
   let searchCalls = activeProviders.map((provider, i) =>

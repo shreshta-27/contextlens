@@ -409,12 +409,14 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
     const ranked = (docs) => {
       const rows = rankDocuments(docs, options, clock());
       const multiHop = !source && isMultiHopQuery(query);
+      const bestMatches = rows.reduce((m, r) => Math.max(m, r.matches), 0);
       const selected = rows.filter(
         (row) =>
-          source ||
-          (multiHop && row.matches >= 1 && !/\b(implicit bias|replicas of|list of)\b/i.test(row.doc.title)) ||
+          (source && (bestMatches < 5 || row.matches >= Math.min(4, Math.ceil(words.length * 0.4)))) ||
+          (source && rows.length <= 2) ||
+          (multiHop && row.matches >= 1 && !/\b(implicit bias|replicas of|list of|disambiguation)\b/i.test(row.doc.title)) ||
           (row.doc._hopSource && row.matches >= 1) ||
-          row.matches >= Math.min(3, Math.ceil(words.length * 0.45)) ||
+          (!source && row.matches >= Math.min(3, Math.ceil(words.length * 0.45))) ||
           query.startsWith("http") ||
           /(sec\.gov|static\.case\.law|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|developers\.cloudflare\.com|aws\.amazon\.com|cloud\.google\.com)/i.test(
             row.doc.id,

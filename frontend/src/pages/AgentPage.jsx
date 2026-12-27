@@ -28,13 +28,13 @@ import { Select, CopyButton } from "../components/UI.jsx";
 
 const SAMPLES = [
   {
-    label: "Cloudflare Workers (Finance)",
+    label: "Cloudflare Workers",
     query: "Cloudflare Workers paid plan monthly price, included requests, CPU limits, and excess pricing",
     mode: "web",
     role: "Finance",
   },
   {
-    label: "PostgreSQL 18 numeric",
+    label: "PostgreSQL 18",
     query: "PostgreSQL 18 numeric types table storage size range real double precision",
     mode: "web",
     role: "",
@@ -46,24 +46,30 @@ const SAMPLES = [
     role: "",
   },
   {
-    label: "Atlas API limits (local)",
+    label: "Atlas limits",
     query: "What are the API rate limits for Atlas Free and Enterprise plans?",
     mode: "atlas",
     role: "Engineering",
   },
 ];
 
-const SERVER_MODELS = {
+const FALLBACK_OTARI_MODELS = {
+  "alibaba/qwen3-235b-a22b-instruct-2507": "Qwen3 235B (Otari Fast)",
+  "alibaba/qwen3-30b-a3b-instruct-2507": "Qwen3 30B (Ultra Fast)",
+  "deepseek/deepseek-v3.1": "DeepSeek V3.1",
+  "google/gemini-2.5-flash": "Gemini 2.5 Flash",
+};
+
+const FALLBACK_GROQ_MODELS = {
   "openai/gpt-oss-120b": "GPT-OSS 120B (Reasoning)",
   "openai/gpt-oss-20b": "GPT-OSS 20B (Fast)",
-  "qwen/qwen3.8-27b": "Qwen 3.8 27B",
 };
 
 const STAGES = [
-  { id: "find", label: "Discover", cmd: "/find", Icon: Search },
-  { id: "inspect", label: "Inspect", cmd: "/inspect", Icon: Layers },
-  { id: "open", label: "Extract", cmd: "/open", Icon: FileText },
-  { id: "llm", label: "Reason", cmd: "LLM", Icon: Cpu },
+  { id: "find", label: "Discover", cmd: "/find", Icon: Search, tone: "teal" },
+  { id: "inspect", label: "Inspect", cmd: "/inspect", Icon: Layers, tone: "sky" },
+  { id: "open", label: "Extract", cmd: "/open", Icon: FileText, tone: "indigo" },
+  { id: "llm", label: "Reason", cmd: "LLM", Icon: Cpu, tone: "emerald" },
 ];
 
 const RUNS_STORAGE_KEY = "lens.agentRuns";
@@ -89,12 +95,13 @@ function calcMedian(nums) {
 function detectKeyLabel(key) {
   const k = (key || "").trim();
   if (!k) return null;
+  if (k.startsWith("otk_")) return { id: "otari", name: "Otari", defaultModel: "alibaba/qwen3-235b-a22b-instruct-2507" };
   if (k.startsWith("gsk_")) return { id: "groq", name: "Groq", defaultModel: "openai/gpt-oss-120b" };
   if (k.startsWith("AIza")) return { id: "gemini", name: "Gemini", defaultModel: "gemini-2.5-flash" };
   if (k.startsWith("sk-or-")) return { id: "openrouter", name: "OpenRouter", defaultModel: "openai/gpt-4o-mini" };
   if (k.startsWith("xai-")) return { id: "xai", name: "xAI Grok", defaultModel: "grok-3-mini" };
   if (k.startsWith("sk-")) return { id: "openai", name: "OpenAI", defaultModel: "gpt-4o-mini" };
-  return { id: "groq", name: "Custom", defaultModel: "" };
+  return { id: "otari", name: "Custom", defaultModel: "" };
 }
 
 function fmtUsd(val) {
@@ -110,25 +117,33 @@ export default function AgentPage() {
   const [role, setRole] = useState("");
   const [keyMode, setKeyMode] = useState("server");
   const [customKey, setCustomKey] = useState("");
-  const [model, setModel] = useState("openai/gpt-oss-120b");
+  const [model, setModel] = useState("alibaba/qwen3-235b-a22b-instruct-2507");
   const [customModel, setCustomModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [liveStage, setLiveStage] = useState("idle");
-  const [liveText, setLiveText] = useState("Ready to run retrieval train");
+  const [liveText, setLiveText] = useState("Ready");
   const [liveSteps, setLiveSteps] = useState([]);
   const [result, setResult] = useState(null);
   const [expanded, setExpanded] = useState({});
   const [sessionRuns, setSessionRuns] = useState(readSessionRuns);
 
   const detectedByok = detectKeyLabel(customKey);
+  const providerName = (status?.provider || "otari").toUpperCase();
+  const serverModels = Array.isArray(status?.models) && status.models.length > 0
+    ? Object.fromEntries(status.models.map((m) => [m.id, m.label || m.id]))
+    : status?.models && !Array.isArray(status.models) && Object.keys(status.models).length > 0
+      ? status.models
+      : status?.provider === "groq"
+        ? FALLBACK_GROQ_MODELS
+        : FALLBACK_OTARI_MODELS;
 
   useEffect(() => {
     fetch("/agent/status")
       .then((r) => r.json())
       .then((info) => {
         setStatus(info);
-        if (info?.model && SERVER_MODELS[info.model]) setModel(info.model);
+        if (info?.model) setModel(info.model);
       })
       .catch(() => setStatus({ configured: false }));
   }, []);
@@ -165,7 +180,7 @@ export default function AgentPage() {
     if (e) e.preventDefault();
     if (!question.trim() || busy) return;
     if (keyMode === "byok" && !customKey.trim()) {
-      setError("Paste your LLM API key or switch back to Built-in Groq Key.");
+      setError(`Paste your LLM API key or switch back to Built-in ${providerName} Key.`);
       return;
     }
 
@@ -226,10 +241,10 @@ export default function AgentPage() {
             setLiveStage(data.stage || "find");
             setLiveText(
               data.stage === "find"
-                ? `Searching: "${(data.args?.query || "").slice(0, 36)}"`
+                ? `Searching: "${(data.args?.query || "").slice(0, 32)}"`
                 : data.stage === "inspect"
-                  ? "Inspecting section outline…"
-                  : "Opening best slice…",
+                  ? "Inspecting sections…"
+                  : "Opening evidence…",
             );
           } else if (ev === "step") {
             setLiveSteps((prev) => [...prev, data]);
@@ -237,7 +252,7 @@ export default function AgentPage() {
             setResult(data);
             recordRun(payload, data);
             setLiveStage("done");
-            setLiveText(`Finished in ${data.elapsedMs} ms`);
+            setLiveText(`${data.elapsedMs} ms`);
           } else if (ev === "error") {
             throw new Error(data.message || "Agent stream error.");
           }
@@ -246,7 +261,7 @@ export default function AgentPage() {
     } catch (err) {
       setError(err.message);
       setLiveStage("error");
-      setLiveText(err.message);
+      setLiveText("Request failed");
     } finally {
       setBusy(false);
     }
@@ -273,58 +288,54 @@ export default function AgentPage() {
   return (
     <div className="agentlayout">
       <div className="agentleft">
-        <div className="row spread agenthead">
-          <div>
-            <h1>Ask AI Agent</h1>
-            <p className="lead">
-              Paste any Hack the Flame practice question or web query — watch the LLM drive ContextLens live and track median reply tokens.
-            </p>
-          </div>
-          {status && (
-            <span className={"agentpill " + (status.configured || customKey.trim() ? "ready" : "off")}>
-              <Sparkles size={14} />
-              {keyMode === "byok"
-                ? detectedByok
-                  ? `BYOK · ${detectedByok.name}`
-                  : "Enter BYOK"
-                : status.configured
-                  ? `Server · ${status.provider?.toUpperCase()}`
-                  : "Key missing"}
-            </span>
-          )}
-        </div>
-
-        <div className="byokbox">
-          <div className="row spread byoktabs">
-            <span className="kicker">
-              <KeyRound size={13} />
-              LLM Key Mode
-            </span>
-            <div className="segmented">
-              <button
-                type="button"
-                className={keyMode === "server" ? "active" : ""}
-                onClick={() => setKeyMode("server")}
-              >
-                Built-in Groq Key
-              </button>
-              <button
-                type="button"
-                className={keyMode === "byok" ? "active" : ""}
-                onClick={() => setKeyMode("byok")}
-              >
-                Bring Your Own Key
-              </button>
+        <div className="agenttopbar card3d">
+          <div className="row spread agenthead">
+            <div className="agenttitle">
+              <h1>Ask AI Agent</h1>
+              <p className="agentdesc">
+                Test any web or practice query through <code>/find</code> → <code>/inspect</code> → <code>/open</code>
+              </p>
+            </div>
+            <div className="agentcontrolsrow">
+              {status && (
+                <span className={"agentpill " + (status.configured || customKey.trim() ? "ready" : "off")}>
+                  <Sparkles size={13} />
+                  {keyMode === "byok"
+                    ? detectedByok
+                      ? `BYOK · ${detectedByok.name}`
+                      : "Enter BYOK"
+                    : status.configured
+                      ? `Server · ${providerName}`
+                      : "Key missing"}
+                </span>
+              )}
+              <div className="segmented compactseg" role="group" aria-label="LLM Key Mode">
+                <button
+                  type="button"
+                  className={keyMode === "server" ? "active" : ""}
+                  onClick={() => setKeyMode("server")}
+                >
+                  <KeyRound size={12} />
+                  {providerName}
+                </button>
+                <button
+                  type="button"
+                  className={keyMode === "byok" ? "active" : ""}
+                  onClick={() => setKeyMode("byok")}
+                >
+                  BYOK
+                </button>
+              </div>
             </div>
           </div>
 
-          {keyMode === "byok" ? (
+          {keyMode === "byok" && (
             <div className="byokfields">
               <input
                 type="password"
                 aria-label="Bring your own LLM API key"
                 autoComplete="new-password"
-                placeholder="Paste Groq (gsk_...), Gemini (AIza...), OpenAI (sk-...), or xAI (xai-...) key"
+                placeholder="Paste Otari (otk_...), Groq (gsk_...), Gemini (AIza...), OpenAI (sk-...), or xAI key"
                 value={customKey}
                 onChange={(e) => setCustomKey(e.target.value)}
               />
@@ -340,15 +351,11 @@ export default function AgentPage() {
                 onChange={(e) => setCustomModel(e.target.value)}
               />
             </div>
-          ) : (
-            <div className="byoknote">
-              Using server-side <strong>Groq</strong> key from <code>backend/.env</code> (never exposed to browser).
-            </div>
           )}
         </div>
 
-        <form onSubmit={ask}>
-          <div className="modepicker">
+        <form onSubmit={ask} className="composer3d card3d">
+          <div className="modepicker compactpicker">
             <Select
               label="Knowledge scope"
               icon={mode === "atlas" ? Database : Globe}
@@ -365,7 +372,7 @@ export default function AgentPage() {
               <Select
                 label="Model"
                 icon={Sparkles}
-                list={SERVER_MODELS}
+                list={serverModels}
                 value={model}
                 change={(m) => setModel(m)}
               />
@@ -399,25 +406,25 @@ export default function AgentPage() {
             )}
           </div>
 
-          <div className="promptbox">
+          <div className="promptbox compactprompt">
             <div className="row spread prompttop">
               <span className="kicker">
-                <Sparkles size={13} />
-                Paste practice prompt or custom question
+                <Sparkles size={12} />
+                Query or Practice Prompt
               </span>
               {question && (
                 <button type="button" className="cleartext" onClick={() => setQuestion("")}>
-                  <X size={13} />
+                  <X size={12} />
                   Clear
                 </button>
               )}
             </div>
             <textarea
               aria-label="Ask AI Agent question"
-              rows={3}
+              rows={2}
               maxLength={2000}
               required
-              placeholder="Paste any full Hack the Flame practice prompt or question here (e.g., Per The Boeing Company's FY2018 Form 10-K...) — press Ctrl+Enter or click Ask Agent"
+              placeholder="Paste any Hack the Flame prompt or web question (Ctrl+Enter to run)…"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
@@ -428,7 +435,7 @@ export default function AgentPage() {
             />
             <div className="row spread promptfooter">
               <div className="webhint inlinehints">
-                <span>Quick fill:</span>
+                <span>Try:</span>
                 {SAMPLES.map((s) => (
                   <button
                     key={s.label}
@@ -445,13 +452,13 @@ export default function AgentPage() {
                 ))}
               </div>
               <button
-                className="primary"
+                className="primary askbtn"
                 disabled={
                   busy || !question.trim() || ((mode === "page" || mode === "endpoint") && !url.trim())
                 }
               >
                 {busy ? "Running…" : "Ask Agent"}
-                <CornerDownLeft />
+                <CornerDownLeft size={14} />
               </button>
             </div>
           </div>
@@ -470,7 +477,7 @@ export default function AgentPage() {
               <div className="row spread">
                 <span className="kicker">
                   <Sparkles size={13} />
-                  {result.provider} · {result.model} · {result.keySource === "byok" ? "BYOK" : "Server Key"}
+                  {result.provider} · {result.model} · {result.keySource === "byok" ? "BYOK" : "Server"}
                 </span>
                 <div className="row">
                   <span className="timing">
@@ -498,24 +505,24 @@ export default function AgentPage() {
                 <div className="row spread">
                   <span className="kicker">
                     <Coins size={13} />
-                    Benchmark Reply Tokens & Cost Breakdown
+                    Reply Tokens & Cost Breakdown
                   </span>
                   <span className="savingchip">
                     <ArrowDown size={13} />
-                    {metrics.savingsPercent}% context reduced
+                    {metrics.savingsPercent}% saved
                   </span>
                 </div>
 
                 <div className="costbars">
                   <div className="barrow">
-                    <span>Without ContextLens (Full Pages)</span>
+                    <span>Full Pages (Without ContextLens)</span>
                     <strong>{metrics.fullDocumentTokens.toLocaleString()} tok</strong>
                   </div>
                   <div className="trackbar">
                     <div className="fillraw" style={{ width: "100%" }} />
                   </div>
                   <div className="barrow">
-                    <span>With ContextLens (Opened Slices / Benchmark Reply Total)</span>
+                    <span>Opened / Total Reply Tokens</span>
                     <strong>
                       {metrics.openedTokens.toLocaleString()} open /{" "}
                       {(metrics.replyTokens ?? metrics.openedTokens).toLocaleString()} reply tok
@@ -528,29 +535,26 @@ export default function AgentPage() {
 
                 <div className="metricgrid">
                   <div>
-                    <small>Benchmark Reply Tokens</small>
+                    <small>Reply Tokens</small>
                     <strong>{(metrics.replyTokens ?? metrics.openedTokens).toLocaleString()}</strong>
                   </div>
                   <div>
-                    <small>LLM Prompt + Completion</small>
+                    <small>LLM Total Tokens</small>
                     <strong>{(metrics.llmTokens?.total || 0).toLocaleString()}</strong>
                   </div>
                   <div>
-                    <small>Est. Actual Cost</small>
+                    <small>Actual Cost</small>
                     <strong>{fmtUsd(metrics.cost?.actualCostUsd)}</strong>
                   </div>
                   <div>
-                    <small>Est. Raw Cost</small>
+                    <small>Raw Cost</small>
                     <strong>{fmtUsd(metrics.cost?.rawCostUsd)}</strong>
                   </div>
                   <div>
-                    <small>Est. Saved</small>
+                    <small>Saved</small>
                     <strong className="savedusd">{fmtUsd(metrics.cost?.costSavedUsd)}</strong>
                   </div>
                 </div>
-                <p className="costfootnote">
-                  Benchmark <strong>replyTokens</strong> counts total JSON tokens returned across <code>/find</code> + <code>/inspect</code> + <code>/open</code>; target median &lt; 600.
-                </p>
               </div>
             )}
           </div>
@@ -560,11 +564,11 @@ export default function AgentPage() {
           <div className="row spread">
             <span className="kicker">
               <Gauge size={13} />
-              Session Median Calculator ({sessionRuns.length} run{sessionRuns.length === 1 ? "" : "s"})
+              Session Median ({sessionRuns.length} run{sessionRuns.length === 1 ? "" : "s"})
             </span>
             <div className="row">
               <span className={"savingchip " + (sessionMedianReply > 700 ? "warnchip" : "")}>
-                Median reply: {sessionMedianReply.toLocaleString()} tok
+                Median: {sessionMedianReply.toLocaleString()} tok
               </span>
               {sessionRuns.length > 0 && (
                 <button type="button" className="cleartext" onClick={clearRuns}>
@@ -576,11 +580,11 @@ export default function AgentPage() {
           </div>
           {sessionRuns.length === 0 ? (
             <p className="byoknote">
-              Run multiple practice prompts here to track per-question <strong>replyTokens</strong> and your live median score.
+              Run practice prompts to measure live per-query <code>replyTokens</code> and session median.
             </p>
           ) : (
             <div className="runhistorylist">
-              {sessionRuns.slice(0, 10).map((r) => (
+              {sessionRuns.slice(0, 8).map((r) => (
                 <div className="runrow" key={r.id}>
                   <span className="runq">{r.question}</span>
                   <span className="runtok">
@@ -594,24 +598,30 @@ export default function AgentPage() {
       </div>
 
       <section className="trainpanel" aria-label="Live retrieval pipeline">
-        <div className="trainstage3d">
+        <div className={"trainstage3d " + (busy ? "isrunning" : liveStage === "done" ? "isdone" : "")}>
           <div className="row spread trainhead">
             <span className="kicker">
               <TrainFront size={14} />
               Live Retrieval Train
             </span>
-            <span className={"livebadge " + (busy ? "pulse" : liveStage === "done" ? "done" : "")}>
-              <ArrowRight size={13} />
-              {liveText}
+            <span
+              className={
+                "livebadge " +
+                (busy ? "pulse" : liveStage === "done" ? "done" : liveStage === "error" ? "err" : "")
+              }
+              title={liveText}
+            >
+              <ArrowRight size={12} />
+              <span>{liveText}</span>
             </span>
           </div>
 
           <div className="railwrap">
             <div className="railtrack">
-              <div className="railfill" style={{ width: `${trainPercent}%` }} />
+              <div className={"railfill " + (busy ? "animated" : "")} style={{ width: `${trainPercent}%` }} />
               {busy && (
-                <div className="trainshuttle" style={{ left: `${Math.max(6, trainPercent - 8)}%` }}>
-                  <TrainFront size={15} />
+                <div className="trainshuttle" style={{ left: `${Math.max(4, trainPercent - 7)}%` }}>
+                  <TrainFront size={14} />
                 </div>
               )}
             </div>
@@ -625,7 +635,7 @@ export default function AgentPage() {
                   <div key={st.id} className="stationwrap">
                     <div
                       className={
-                        "station " + (isActive ? "active" : isDone ? "done" : "")
+                        `station tone-${st.tone} ` + (isActive ? "active" : isDone ? "done" : "")
                       }
                     >
                       <span className="stationdot">
@@ -635,7 +645,7 @@ export default function AgentPage() {
                       <small>{st.cmd}</small>
                     </div>
                     {idx < STAGES.length - 1 && (
-                      <ArrowRight className={"arrowhop " + (isActive ? "moving" : "")} size={15} />
+                      <ArrowRight className={"arrowhop " + (isActive ? "moving" : "")} size={14} />
                     )}
                   </div>
                 );
@@ -654,7 +664,7 @@ export default function AgentPage() {
 
             {displaySteps.length === 0 ? (
               <div className="emptytrain">
-                Paste a question and click <strong>Ask Agent</strong> to watch retrieval cars arrive live (`/find` → `/inspect` → `/open`).
+                Run a prompt on the left to watch <code>/find</code> → <code>/inspect</code> → <code>/open</code> glide in live.
               </div>
             ) : (
               <div className="traceitems">

@@ -7,16 +7,18 @@ import request from "supertest";
 import { createApp } from "../app.js";
 import { configFromApiKey, resolveAgentConfig, runAgentQuestion } from "../modules/agent/groqAgent.js";
 
-test("resolveAgentConfig detects Groq key even with spaced env label and BYOK auto-detects providers", () => {
+test("resolveAgentConfig prioritizes Otari when present and BYOK auto-detects providers", () => {
   const dir = mkdtempSync(join(tmpdir(), "lens-env-"));
   try {
-    writeFileSync(join(dir, ".env"), 'GROK API="gsk_testvalue123456"\n', "utf8");
+    writeFileSync(join(dir, ".env"), 'GROK API="gsk_testvalue123456"\nOTARI API="otk_v1_test123456"\n', "utf8");
     const cfg = resolveAgentConfig({}, [dir]);
     assert.equal(cfg.configured, true);
-    assert.equal(cfg.provider, "groq");
-    assert.equal(cfg.endpoint, "https://api.groq.com/openai/v1/chat/completions");
-    assert.equal(cfg.apiKey, "gsk_testvalue123456");
+    assert.equal(cfg.provider, "otari");
+    assert.equal(cfg.endpoint, "https://api.otari.ai/api/v1/chat/completions");
+    assert.equal(cfg.apiKey, "otk_v1_test123456");
 
+    assert.equal(configFromApiKey("otk_v1_abc")?.provider, "otari");
+    assert.equal(configFromApiKey("gsk_abc")?.provider, "groq");
     assert.equal(configFromApiKey("AIzaTestKey123")?.provider, "gemini");
     assert.equal(configFromApiKey("sk-proj-123")?.provider, "openai");
     assert.equal(configFromApiKey("xai-test-123")?.provider, "xai");

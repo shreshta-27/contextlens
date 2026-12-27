@@ -17,7 +17,7 @@ const agentRequestSchema = z.object({
     .nullable()
     .optional(),
   model: z.string().trim().max(120).optional(),
-  provider: z.enum(["groq", "gemini", "openai", "openrouter", "xai"]).nullable().optional(),
+  provider: z.enum(["otari", "groq", "gemini", "openai", "openrouter", "xai"]).nullable().optional(),
   apiKey: z.string().trim().max(300).nullable().optional(),
 });
 
@@ -31,6 +31,7 @@ export function agentRoutes(base, live) {
       configured: config.configured,
       provider: config.provider,
       model: config.model,
+      models: config.availableModels || [],
     });
   });
 
