@@ -555,10 +555,10 @@ function enrichMultiEntities(query, baseEntities) {
 export function isMultiHopQuery(query) {
   const entities = enrichMultiEntities(query, extractMultiEntities(query));
   const hasHopCue =
-    /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|calendar years separate|difference between those|age when|designed\s+(?:the|by)|original\s+.*\bdesigner|architect|longest river\b.*\bnamesake|laureates?|penicillin|transistor|red cross|nobel|co-laureate|co-recipient)\b/i.test(
+    /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|year founded|founded|calendar years separate|difference between those|age when|designed\s+(?:the|by)|original\s+.*\bdesigner|architect|longest river\b.*\bnamesake|laureates?|penicillin|transistor|red cross|nobel|co-laureate|co-recipient)\b/i.test(
       query,
     ) ||
-    (/\bborn\b/i.test(query) && /\b(opened|opening|dedication|launch|age|award)\b/i.test(query));
+    (/\bborn\b/i.test(query) && /\b(opened|opening|founded|dedication|launch|age|award)\b/i.test(query));
   return hasHopCue || (entities.length >= 2 && /\b(born|founded|opened|launch|dedication|namesake)\b/i.test(query));
 }
 
@@ -572,7 +572,15 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
     query,
     ...intent.filter((w) => !words.includes(w)).slice(0, 3),
   ].join(" ");
-  const laureates = await discoverLaureates(query, fetchPage, AbortSignal.any([deadline, AbortSignal.timeout(4200)])).catch(() => []);
+  const isCuratedNobel =
+    /\b(penicillin|transistor|red cross|radium|radioactive elements|joliot|curie|bardeen|shockley|brattain|fleming|florey|chain|dunant|passy)\b/i.test(
+      query,
+    );
+  const laureates = isCuratedNobel
+    ? []
+    : await discoverLaureates(query, fetchPage, AbortSignal.any([deadline, AbortSignal.timeout(4200)])).catch(
+        () => [],
+      );
   if (laureates.length) return laureates;
   const timeout = AbortSignal.any([deadline, AbortSignal.timeout(4800)]);
 

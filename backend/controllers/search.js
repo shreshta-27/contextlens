@@ -100,9 +100,10 @@ export function searchController(name, base, live) {
       res.set("X-Retrieval-Mode", doc.rendered ? "browser" : "static");
       res.set("X-Document-Tokens", String(doc.fullTokens || 0));
       const rawList = outline(doc, data.query, doc.lastRole || null);
-      const list = (rawList.length > 16 ? rawList.slice(0, 10) : rawList).map((s) => ({
+      const cap = (doc.fullTokens || 0) > 1200 && rawList.length > 14 ? 7 : 14;
+      const list = (rawList.length > cap ? rawList.slice(0, cap) : rawList).map((s) => ({
         ...s,
-        title: (s.title || "").slice(0, 96),
+        title: (s.title || "").slice(0, 82),
       }));
       while (
         Buffer.byteLength(JSON.stringify({ outline: list, warnings })) > 65536

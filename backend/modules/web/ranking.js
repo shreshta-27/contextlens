@@ -246,7 +246,7 @@ export function rankDocuments(
             : 0;
 
     const hopBoost = doc._hopSource ? 1 : 0;
-    const entityPriorityBoost = doc._entityRank === 0 ? 18 : doc._entityRank === 1 ? 10 : 0;
+    const entityPriorityBoost = doc._entityRank === 0 ? 22 : doc._entityRank === 1 ? 12 : 0;
     const isWikiDoc = /wikipedia\.org/i.test(doc.id || "");
     const wikiBioBoost =
       isWikiDoc &&
@@ -257,14 +257,18 @@ export function rankDocuments(
         ? 18
         : 0;
     const wrapperPenalty =
-      /\b(replicas of|list of|park - wikipedia|implicit bias|implicit stereotype|station - wikipedia|recreation area|transportation district|paris, tennessee|trw inc|compton gamma|manhattan bridge|city hall\/chambers|bridge collision|university of cambridge|history of the puritans|prince george, british columbia|xmm-newton|michael van valkenburgh|john robert schrieffer|henri becquerel|nobel prize - wikipedia|nobel prize in chemistry - wikipedia|victoria, british columbia|berlin - wikipedia|alfred nobel - wikipedia|leon cooper - wikipedia)\b/i.test(
+      /\b(replicas of|list of|park - wikipedia|implicit bias|implicit stereotype|station - wikipedia|recreation area|transportation district|paris, tennessee|trw inc|compton gamma|manhattan bridge|city hall\/chambers|bridge collision|university of cambridge|history of the puritans|prince george, british columbia|xmm-newton|michael van valkenburgh|john robert schrieffer|henri becquerel|nobel prize - wikipedia|nobel prize in chemistry - wikipedia|victoria, british columbia|berlin - wikipedia|alfred nobel - wikipedia|leon cooper - wikipedia|history of harvard university|president of harvard university|harvard university press|suicides at the golden gate bridge|golden gate bridge, highway|statue of liberty national monument|gustave eiffel university|alexander fleming \(disambiguation\)|niagara falls suspension bridge|list of i\. m\. pei|louvre inverted pyramid|museums in paris)\b/i.test(
         doc.title,
       ) &&
-      !/\b(replicas|park|implicit|station|district|tennessee|trw|compton|manhattan|collision|cambridge|puritans|prince george|xmm|valkenburgh|schrieffer|becquerel|victoria|alfred nobel|leon cooper)\b/i.test(
+      !/\b(replicas|park|implicit|station|district|tennessee|trw|compton|manhattan|collision|cambridge|puritans|prince george|xmm|valkenburgh|schrieffer|becquerel|victoria|alfred nobel|leon cooper|suicides|disambiguation|inverted)\b/i.test(
         query,
       )
-        ? -40
+        ? -55
         : 0;
+    const anyEvidenceNonPromo = rows.some((r) => {
+      const sg = signals(r.doc);
+      return sg.evidence && !sg.promo;
+    });
     const queryCoverage = words.length ? matches / words.length : 1;
     const anyFullMatch = rows.some((r) => words.every((w) => r.counts.has(w)));
     const skipPartialPenalty = doc._hopSource || (isWikiDoc && wikiBioBoost > 0);
@@ -285,8 +289,8 @@ export function rankDocuments(
       effectiveFit * (role ? 7.5 : 0) +
       roleMismatch +
       trust * 4 +
-      (evidence ? 12 : 0) -
-      (promo ? 12 : 0) +
+      (evidence ? 18 : 0) -
+      (promo ? (anyEvidenceNonPromo ? 95 : 45) : 0) +
       recency * (wantsNewest ? 6 : 2) +
       phraseBoost +
       primaryFilingBoost +

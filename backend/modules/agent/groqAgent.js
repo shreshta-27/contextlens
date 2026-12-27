@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { documents, find, outline } from "../../services/engine.js";
+import { countTokens } from "../core/extract.js";
 import { normalizeWarnings } from "../core/safety.js";
 
 const PROVIDER_PRESETS = {
@@ -217,6 +218,7 @@ export async function runAgentQuestion({
   const citations = new Map();
   const seenDocs = new Map();
   let openedTokens = 0;
+  let replyTokens = 0;
   let llmTokens = { prompt: 0, completion: 0, total: 0 };
 
   onEvent("status", {
@@ -264,6 +266,7 @@ export async function runAgentQuestion({
         ms: Date.now() - t0,
       };
       trace.push(entry);
+      replyTokens += countTokens(JSON.stringify({ results }));
       onEvent("step", entry);
       return { results };
     }
@@ -286,6 +289,8 @@ export async function runAgentQuestion({
         ms: Date.now() - t0,
       };
       trace.push(entry);
+      const outObj = { outline: list, warnings };
+      replyTokens += countTokens(JSON.stringify(outObj));
       onEvent("step", entry);
       return { url, fullTokens: doc.fullTokens || 0, outline: list, warnings };
     }
@@ -312,14 +317,18 @@ export async function runAgentQuestion({
         ms: Date.now() - t0,
       };
       trace.push(entry);
-      onEvent("step", entry);
-      return {
+      const openPayload = {
         slice_id: slice.slice_id,
         kind: slice.kind,
-        title: slice.title,
         content: slice.content,
         date: doc.date ?? null,
         warnings,
+      };
+      replyTokens += countTokens(JSON.stringify(openPayload));
+      onEvent("step", entry);
+      return {
+        ...openPayload,
+        title: slice.title,
       };
     }
 
@@ -448,6 +457,7 @@ export async function runAgentQuestion({
     metrics: {
       fullDocumentTokens,
       openedTokens,
+      replyTokens,
       savingsPercent,
       toolCalls: trace.length,
       llmTokens,

@@ -978,12 +978,96 @@ blockquote {
   gap: 24px;
   align-items: start;
 }
+.agentleft,
+.trainpanel,
+.card3d,
+.runrow {
+  min-width: 0;
+  max-width: 100%;
+}
 .agentleft {
   min-width: 0;
 }
 .agenthead {
   margin-bottom: 14px;
   flex-wrap: wrap;
+}
+.promptbox {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 10px;
+  box-shadow: 0 2px 6px rgba(21, 36, 44, 0.04);
+}
+.prompttop {
+  margin-bottom: 8px;
+}
+.promptbox textarea {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: #fbfcfd;
+}
+.promptbox textarea:focus {
+  outline: 2px solid #009588;
+  background: white;
+}
+.promptfooter {
+  margin-top: 10px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.inlinehints {
+  margin-bottom: 0;
+  flex: 1;
+}
+.cleartext {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 4px;
+}
+.sessioncard {
+  margin-top: 16px;
+}
+.warnchip {
+  background: #fef3c7;
+  color: #92400e;
+}
+.runhistorylist {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+.runrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f7fafb;
+  font-size: 12px;
+}
+.runq {
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.runtok {
+  color: var(--green);
+  font-weight: 600;
+  flex: none;
+}
+.trainhead {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .byokbox {
   background: white;
@@ -1326,7 +1410,7 @@ blockquote {
 }
 @media (max-width: 1040px) {
   .agentlayout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .trainpanel {
     position: static;
@@ -1334,5 +1418,18 @@ blockquote {
   }
   .trainstage3d {
     transform: none;
+  }
+}
+@media (max-width: 560px) {
+  .stations {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .arrowhop {
+    display: none;
+  }
+  .runrow {
+    flex-wrap: wrap;
   }
 }
