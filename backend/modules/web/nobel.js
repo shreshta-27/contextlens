@@ -170,5 +170,9 @@ export function laureateDocument(page) {
       .filter(Boolean)
       .join(". "),
   );
-  return extract({ id: page.url, title: metaTitle, date: null, rendered: false }, $, []);
+  const doc = extract({ id: page.url, title: metaTitle, date: null, rendered: false }, $, []);
+  doc.birthplaces = [record.birth?.place?.city?.en, record.birth?.place?.cityNow?.en,
+    record.birth?.place?.country?.en, record.birth?.place?.locationString?.en]
+    .filter(Boolean).flatMap(value => value.split(/[,()]/).map(part => part.trim().toLowerCase())).filter(Boolean);
+  return doc;
 }

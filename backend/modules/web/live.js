@@ -421,7 +421,14 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
     const intent = roleTerms(options.role);
 
     const ranked = (docs) => {
-      const rows = rankDocuments(docs, options, clock());
+      // A shared award identifies several people. A singular birthplace qualifier
+      // selects a recipient using the birth record, excluding affiliations and deathplaces.
+      const qualifiers = [...query.toLowerCase().matchAll(/\b([\p{L}]+)[ -]born\b|\bborn in ([\p{L}]+)/gu)]
+        .map(match => match[1] || match[2]);
+      const matching = qualifiers.length === 1
+        ? docs.filter(doc => doc.birthplaces?.includes(qualifiers[0]))
+        : [];
+      const rows = rankDocuments(matching.length ? matching : docs, options, clock());
       const multiHop = !source && isMultiHopQuery(query);
       const bestMatches = rows.reduce((m, r) => Math.max(m, r.matches), 0);
       const selected = rows.filter(

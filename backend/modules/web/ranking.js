@@ -291,6 +291,8 @@ export function rankDocuments(
     const roleMismatch = role && directHits === 0 && topicHits === 0 ? -4 : 0;
 
     const score =
+      (wikiBioBoost && /\b(birth year|birth date|date of birth|biography)\b/i.test(query) &&
+        /\bborn\s*\|/i.test(doc.text.slice(0, 3500)) ? 48 : 0) +
       bm25 +
       matches * 2.4 +
       partialQueryPenalty +

@@ -293,8 +293,21 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
   const isPgDoc = /postgresql\.org/i.test(doc.id || "");
   let pendingLeadPrefix = null;
   let wikiLeadParagraphs = 0;
-  const flushLimit = isPgDoc ? 780 : isPdfDoc ? 1700 : isRfc ? 2200 : 1450;
-  const maxSectionLen = isPgDoc ? 780 : isPdfDoc ? 1700 : 2200;
+  // A lead sentence can state a relationship or date that is absent from the infobox.
+  if (isWikiDoc) {
+    const lead = $("p").filter((_, el) => !$(el).parents("table,aside,nav").length && clean($(el).text()).length > 45).slice(0, 6);
+    const segments = new Intl.Segmenter("en", { granularity: "sentence" });
+    for (const p of lead.toArray()) {
+      for (const { segment } of segments.segment(clean($(p).text()))) {
+        const relation = /\b(named (?:for|after|in (?:honou?r|memory) of)|takes its name from|designed by|designed the|architect of)\b/i.exec(segment);
+        const event = /\b(opened|inaugurated|dedicated|founded|established|launched)\b/i.exec(segment);
+        if (!relation && !(event && /\b\d{4}\b/.test(segment))) continue;
+        add("section", doc.title + " — " + (relation || event)[0], segment, { factCue: (relation || event)[0].toLowerCase() });
+      }
+    }
+  }
+  const flushLimit = isPgDoc ? 780 : isPdfDoc || isRfc ? 1250 : 920;
+  const maxSectionLen = isPgDoc ? 780 : isPdfDoc || isRfc ? 1450 : 1120;
   function flush() {
     if (pendingLeadPrefix && !body.length) {
       add("section", `Infobox: ${heading}`.slice(0, 140), pendingLeadPrefix, { isInfobox: true });
@@ -340,9 +353,9 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       const value = clean(node.text());
       if (value.length < 2) return;
       if (body.length && body.join(" ").length + value.length > flushLimit) flush();
-      if (value.length > 2200) {
+      if (value.length > maxSectionLen) {
         flush();
-        for (const part of splitLongText(value, 1800)) add("section", heading, part);
+        for (const part of splitLongText(value, maxSectionLen)) add("section", heading, part);
       } else {
         body.push(value);
       }
@@ -355,13 +368,14 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       if (isWikiDoc && tag === "p" && wikiLeadParagraphs < 2 && heading === (doc.title || "Document")) {
         wikiLeadParagraphs++;
         if (pendingLeadPrefix) {
-          if (pendingLeadPrefix.length + body.join("\n").length + value.length <= 980 || wikiLeadParagraphs === 1) {
+          if (pendingLeadPrefix.length + body.join("\n").length + value.length <= 980) {
             body.push(value);
-          }
-          if (pendingLeadPrefix.length + body.join("\n").length >= 820 || wikiLeadParagraphs >= 2) {
+            if (wikiLeadParagraphs >= 2) flush();
+            return;
+          } else {
+            // Keep an oversized lead addressable as ordinary prose after the infobox.
             flush();
           }
-          return;
         }
       }
       if (tag === "pre" && (value.length > 260 || (body.length && body.join("\n").length + value.length > flushLimit))) {
@@ -811,6 +825,12 @@ export function rankSlices(doc, query, role = null) {
             )
           : [];
       const score =
+        (s.factCue && (
+          (/named|takes its name/.test(s.factCue) && /namesake|named|origin of (?:the )?name/.test(qLower)) ||
+          (/design|architect/.test(s.factCue) && /designer|design|architect/.test(qLower)) ||
+          (/open|inaugurat/.test(s.factCue) && /open|inaugurat/.test(qLower)) ||
+          (/launch|dedicat|found|establish/.test(s.factCue) && qLower.includes(s.factCue.slice(0, 5)))
+        ) ? 65 : 0) +
         bm25 +
         titleHits * 2.5 +
         bodyHits * 0.7 +
@@ -841,7 +861,7 @@ export function rankSlices(doc, query, role = null) {
       return { score, s, matchedLabels };
     })
     .sort((a, b) => b.score - a.score)
-    .map(({ s: { content, rowCount, isInfobox, ...rest }, matchedLabels }) =>
+    .map(({ s: { content, rowCount, isInfobox, factCue, ...rest }, matchedLabels }) =>
       matchedLabels.length
         ? { ...rest, title: `[${matchedLabels.join(", ")}] ${rest.title}`.slice(0, 120) }
         : rest,

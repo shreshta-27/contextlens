@@ -104,7 +104,7 @@ export function searchController(name, base, live) {
       res.set("X-Retrieval-Mode", doc.rendered ? "browser" : "static");
       res.set("X-Document-Tokens", String(doc.fullTokens || 0));
       const rawList = outline(doc, data.query, doc.lastRole || null);
-      const cap = (doc.fullTokens || 0) > 1200 && rawList.length > 14 ? 7 : 14;
+      const cap = data.query?.trim() && !doc.rendered ? 5 : 14;
       const list = (rawList.length > cap ? rawList.slice(0, cap) : rawList).map((s) => ({
         ...s,
         title: (s.title || "").slice(0, 82),

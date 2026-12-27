@@ -15,7 +15,7 @@ test("a shared prize leads to independently openable facts for each recipient", 
           laureates: i ? [{ id: "77", motivation: { en: "other work" } }] : recipients,
         })) }
       : { ...recipients[Number(new URL(url).pathname.split("/").pop()) - 1],
-          birth: { date: "1930-09-12" },
+          birth: { date: "1930-09-12", place: { city: { en: url.endsWith("/2") ? "Leiden" : "Lyon" } } },
           nobelPrizes: [{ categoryFullName: { en: "Nobel Prize in Physics" }, awardYear: "1970" }] };
     return { url, type: "application/json", body: JSON.stringify(data) };
   };
@@ -24,6 +24,8 @@ test("a shared prize leads to independently openable facts for each recipient", 
   const query = "Who shared the Nobel Physics prize for diffraction? Give their birth years.";
   const found = await post("find", { query, role: null, freshness: null });
   assert.equal(found.body.results.length, 2);
+  const specific = await post("find", { query: "Leiden-born laureate of the Nobel Physics prize for diffraction", role: null, freshness: null });
+  assert.deepEqual(specific.body.results.map(row => row.url), ["https://api.nobelprize.org/2.1/laureate/2"]);
   for (const { url, title } of found.body.results) {
     const inspection = await post("inspect", { query, url });
     const opened = await post("open", { url, slice_id: inspection.body.outline[0].slice_id });
