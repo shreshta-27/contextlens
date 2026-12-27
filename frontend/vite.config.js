@@ -11,7 +11,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      "^/(find|inspect|open|health|sources)(/|$)": "http://127.0.0.1:8787",
+      "^/(find|inspect|open|health|sources|agent)(/|$)": "http://127.0.0.1:8787",
     },
   },
 });

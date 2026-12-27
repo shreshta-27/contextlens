@@ -1,5 +1,6 @@
-import {Search,History,Library,PanelLeft,ChevronRight,ChevronDown,BookOpen,Database,Terminal} from "lucide-react"
+import {Search,History,Library,PanelLeft,ChevronRight,ChevronDown,BookOpen,Database,Terminal,Sparkles} from "lucide-react"
 import {Routes,Route,Navigate,useNavigate,useLocation} from "react-router-dom";import {usePlayground} from "./hooks/usePlayground.js";import {routes} from "./routes.js";import Playground from "./pages/Playground.jsx";
+import AgentPage from "./pages/AgentPage.jsx";
 import SourcesPage from "./pages/SourcesPage.jsx";
 import HistoryPage from "./pages/HistoryPage.jsx";
 import ApiPage from "./pages/ApiPage.jsx";
@@ -36,6 +37,7 @@ return (    <div className={side ? "app expanded" : "app"}>
               {[
                 ["Workspace"],
                 ["Playground", Search],
+                ["Ask AI Agent", Sparkles],
                 ["Sources", Library],
                 ["History", History],
                 ["Developer"],
@@ -86,4 +88,4 @@ return (    <div className={side ? "app expanded" : "app"}>
             <ChevronDown />
           </button>
         </header>
-<main><Routes><Route path="/" element={<Playground workspace={{...workspace,meta,active}}/>}/><Route path={routes["Sources"]} element={<SourcesPage {...workspace} body={body}/>}/><Route path={routes["History"]} element={<HistoryPage {...workspace} body={body}/>}/><Route path={routes["API explorer"]} element={<ApiPage {...workspace} body={body}/>}/><Route path={routes["Testing guide"]} element={<TestingPage {...workspace} body={body}/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes>{panel!=="Playground"&&<button aria-label="Close" onClick={()=>show("")}>Back to playground</button>}</main></div></div>)}
+<main><Routes><Route path="/" element={<Playground workspace={{...workspace,meta,active}}/>}/><Route path={routes["Ask AI Agent"]} element={<AgentPage/>}/><Route path={routes["Sources"]} element={<SourcesPage {...workspace} body={body}/>}/><Route path={routes["History"]} element={<HistoryPage {...workspace} body={body}/>}/><Route path={routes["API explorer"]} element={<ApiPage {...workspace} body={body}/>}/><Route path={routes["Testing guide"]} element={<TestingPage {...workspace} body={body}/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes>{panel!=="Playground"&&<button aria-label="Close" onClick={()=>show("")}>Back to playground</button>}</main></div></div>)}
