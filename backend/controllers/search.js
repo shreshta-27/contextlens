@@ -60,7 +60,11 @@ export function searchController(name, base, live) {
       const rawResults = data.collection
         ? find(data, base)
         : await live.find(data);
-      const results = rawResults.slice(0, 10).map((r) => ({
+      const isMh = /\b(namesake|named (?:for|after)|birth year|dedication|launch year|opening year|age when|designed\s+(?:the|by)|architect|laureates?)\b/i.test(
+        data.query || "",
+      );
+      const capFind = data.collection ? 10 : isMh ? 8 : 6;
+      const results = rawResults.slice(0, capFind).map((r) => ({
         ...r,
         why: clampDetail(r.why || "Matched query"),
         trust: Math.max(0, Math.min(1, Number(r.trust) || 0)),

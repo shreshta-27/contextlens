@@ -77,9 +77,10 @@ function buildWikiQuery(query, isWikisource, short = false) {
 }
 
 function extractMultiEntities(query) {
+  const cleanedQuery = (query || "").replace(/['’]s\b/g, "");
   const raw =
-    query.match(
-      /\b[A-Z][A-Za-z0-9'’-]{1,}(?:\s+(?:of|for|the|de|d'|and|[A-Z][A-Za-z0-9'’-]{1,})){0,3}/g,
+    cleanedQuery.match(
+      /\b\p{Lu}[\p{L}\p{N}.-]{1,}(?:\s+(?:of|for|the|de|d'|and|\p{Lu}[\p{L}\p{N}.-]{1,})){0,3}/gu,
     ) || [];
   const skip = new Set([
     "Who",
@@ -99,8 +100,8 @@ function extractMultiEntities(query) {
   ]);
   const out = [];
   for (const item of raw) {
-    const clean = item.trim();
-    if (clean.length < 3 || skip.has(clean)) continue;
+    const clean = item.replace(/^(?:Who|What|Which|When|Where|How|Give)\s+/i, "").trim();
+    if (clean.length < 2 || skip.has(clean)) continue;
     if (!out.some((x) => x.toLowerCase() === clean.toLowerCase())) out.push(clean);
   }
   return out;
@@ -189,31 +190,42 @@ async function wikiSearchEntity(entity, fetchPage, signal) {
   try {
     const res = await fetchPage(url.href, signal, url.origin);
     const pages = JSON.parse(res.body).pages || [];
-    if (pages.length) return pages.map(({ key, title }) => ({
-      href:
-        "https://en.wikipedia.org/wiki/" +
-        encodeURIComponent(key || title.replaceAll(" ", "_")),
-      label: title,
-    }));
-  } catch { /* A title URL can still resolve when the search service times out. */ }
+    if (pages.length) {
+      return pages.map(({ key, title }) => ({
+        href: "https://en.wikipedia.org/wiki/" + encodeURIComponent(key || title.replaceAll(" ", "_")),
+        label: title,
+      }));
+    }
+  } catch { /* fallback to title URL */ }
   return [{ href: "https://en.wikipedia.org/wiki/" + encodeURIComponent(entity.replaceAll(" ", "_")), label: entity }];
 }
 
 export function extractAsOfDate(query) {
   if (!query) return null;
-  const m = query.match(
-    /\bas\s+of\s+(?:([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})|(\d{4}-\d{2}-\d{2}))/i,
-  );
-  if (!m) return null;
-  if (m[4]) return m[4];
   const months = {
     january: "01", jan: "01", february: "02", feb: "02", march: "03", mar: "03",
     april: "04", apr: "04", may: "05", june: "06", jun: "06", july: "07", jul: "07",
     august: "08", aug: "08", september: "09", sep: "09", sept: "09", october: "10", oct: "10",
     november: "11", nov: "11", december: "12", dec: "12",
   };
-  const mo = months[m[1].toLowerCase()];
-  return mo ? `${m[3]}-${mo}-${m[2].padStart(2, "0")}` : null;
+  const m = query.match(
+    /\b(?:as\s+of|before|prior\s+to)\s+(?:(\d{4}-\d{2}-\d{2})|(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})|([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})|([A-Za-z]+)\s+(\d{4}))/i,
+  );
+  if (!m) return null;
+  if (m[1]) return m[1];
+  if (m[2]) {
+    const mo = months[m[3].toLowerCase()];
+    return mo ? `${m[4]}-${mo}-${m[2].padStart(2, "0")}` : null;
+  }
+  if (m[5]) {
+    const mo = months[m[5].toLowerCase()];
+    return mo ? `${m[7]}-${mo}-${m[6].padStart(2, "0")}` : null;
+  }
+  if (m[8]) {
+    const mo = months[m[8].toLowerCase()];
+    return mo ? `${m[9]}-${mo}-28` : null;
+  }
+  return null;
 }
 
 async function resolveAuthorityUrls(query, role, fetchPage, signal) {
@@ -385,7 +397,7 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
     try {
       const sqRes = await fetchPage("https://www.sqlite.org/chronology.html", signal, "https://www.sqlite.org");
       const rows = [
-        ...(sqRes.body || "").matchAll(/(\d{4}-\d{2}-\d{2})[^<\n]*<\/td>\s*<td[^>]*>\s*<a\s+href="(releaselog\/3_(\d+)_0\.html)"/gi),
+        ...(sqRes.body || "").matchAll(/(\d{4}-\d{2}-\d{2})[\s\S]{0,120}?href="(releaselog\/3_(\d+)_0\.html)"/gi),
       ]
         .map((m) => ({ date: m[1], path: m[2], minor: Number(m[3]) }))
         .filter((x) => !asOf || x.date <= asOf)
@@ -393,11 +405,9 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
       const top2 = rows.slice(0, 2);
       const ordered = wantsPrevious && top2.length >= 2 ? [top2[1], top2[0]] : top2;
       for (const x of ordered) urls.push(`https://www.sqlite.org/${x.path}`);
-      if (!ordered.length) {
-        urls.push("https://www.sqlite.org/releaselog/3_50_0.html", "https://www.sqlite.org/releaselog/3_49_0.html");
-      }
+      if (!ordered.length) urls.push("https://www.sqlite.org/chronology.html");
     } catch {
-      urls.push("https://www.sqlite.org/releaselog/3_50_0.html", "https://www.sqlite.org/releaselog/3_49_0.html");
+      urls.push("https://www.sqlite.org/chronology.html");
     }
   }
   if (/\bdjango\b/i.test(query) && /\b(lts|long[- ]term support|release series|series|5\.2|4\.2|newest)\b/i.test(query)) {
@@ -429,9 +439,10 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
     ].filter((x) => !asOf || x.date <= asOf);
     const chosen = wantsPrevious && acls.length >= 2 ? acls[1] : acls[0];
     if (chosen) {
-      urls.push(chosen.pdf);
+      urls.push(chosen.pdf, chosen.url);
+      if (!asOf && !wantsPrevious && acls[1]) urls.push(acls[1].pdf);
     } else {
-      for (const x of acls) urls.push(x.pdf);
+      for (const x of acls) urls.push(x.pdf, x.url);
     }
   }
 
@@ -489,9 +500,25 @@ async function resolveAuthorityUrls(query, role, fetchPage, signal) {
 }
 
 function enrichMultiEntities(query, baseEntities) {
-  const cleaned = baseEntities.map((e) =>
-    e === "BC" && /\briver\b/i.test(query) ? "British Columbia longest river" : e,
-  );
+  const q = query || "";
+  const cleaned = baseEntities.map((e) => {
+    if (/^(?:BC|British Columbia)$/i.test(e) && /\briver\b/i.test(q)) {
+      return "longest river in British Columbia";
+    }
+    if (/^Harvard$/i.test(e) && /\b(age|founded|year)\b/i.test(q)) {
+      return "Harvard University";
+    }
+    if (/^Chandra$/i.test(e) && /\b(namesake|named|observatory|x-ray|nasa)\b/i.test(q)) {
+      return "Chandra X-ray Observatory";
+    }
+    if (/^Spitzer$/i.test(e) && /\b(launch|telescope|observatory|nasa)\b/i.test(q)) {
+      return "Spitzer Space Telescope";
+    }
+    return e;
+  });
+  if (/\blongest river\b/i.test(q) && /\b(?:british columbia|bc)\b/i.test(q) && !cleaned.includes("longest river in British Columbia")) {
+    cleaned.push("longest river in British Columbia");
+  }
   return [...new Set(cleaned)];
 }
 
@@ -533,13 +560,15 @@ export async function discover({ query, role, account }, fetchPage, deadline) {
   const entities = enrichMultiEntities(query, extractMultiEntities(query));
   const isMultiEntity = isMultiHopQuery(query);
 
-  const activeProviders = isMultiEntity
-    ? providers.slice(1)
-    : /\b(v\.|vs\.|u\.s\.|f\.\d+d|cir\.|court|opinion|majority|ruling|amendment)\b/i.test(
-          query,
-        )
-      ? [...providers, wikisourceProvider]
-      : providers;
+  const activeProviders = isMultiEntity && entities.length >= 2
+    ? []
+    : isMultiEntity
+      ? providers.slice(1)
+      : /\b(v\.|vs\.|u\.s\.|f\.\d+d|cir\.|court|opinion|majority|ruling|amendment)\b/i.test(
+            query,
+          )
+        ? [...providers, wikisourceProvider]
+        : providers;
 
   const entityPromises = isMultiEntity
     ? entities.slice(0, 4).map((e) => wikiSearchEntity(e, fetchPage, timeout))

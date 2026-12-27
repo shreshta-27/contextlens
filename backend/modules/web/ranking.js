@@ -79,15 +79,21 @@ function signals(doc) {
     /\b(methodology|benchmark|measured|measurement|latency|p50|p95|p99|throughput|reproduc|testbed|harness|hardware|instance|controlled trial|experiment|annual report|financial statements|court of appeals|opinion of the court|release notes)\b/i.test(
       text,
     );
-  const evidence = strongMethod || (quantMetrics >= 2 && !/\b(top \d+|\d+ best|roundup|affiliate|sponsored)\b/i.test(text));
+  const isListTitle = /\b(?:top\s+\d+(?!\s+(?:percentile|countries))|\d+\s+best|best\s+\d+|listicle|popular roundup|comparison guide|roundup)\b/i.test(
+    doc.title,
+  );
+  const evidence =
+    strongMethod ||
+    (quantMetrics >= 2 &&
+      !isListTitle &&
+      !/\b(roundup|affiliate|sponsored|everyone uses|all agree)\b/i.test(text));
   const promo =
-    /\b(affiliate links?|sponsored content|earn a commission|partner links?|top \d+\s+best|\d+\s+best\b|best \d+\b|roundup|our top picks|everyone uses|all agree|most developers prefer)\b/i.test(
+    (/\b(affiliate links?|sponsored content|earn a commission|partner links?|top \d+\s+best|\d+\s+best\b|best \d+\b|roundup|our top picks|everyone uses|all agree|most developers prefer)\b/i.test(
       text,
-    ) && !strongMethod;
-  const listicle =
-    /\b(top \d+|\d+\s+best|best \d+|listicle|popular roundup|comparison guide|best\s+[a-z\s]{1,20}\b(?:queues|tools|libraries|frameworks))\b/i.test(
-      doc.title,
-    ) && !evidence;
+    ) ||
+      isListTitle) &&
+    !strongMethod;
+  const listicle = isListTitle && !strongMethod;
 
   const trust =
     0.35 +
@@ -245,8 +251,11 @@ export function rankDocuments(
             ? 8
             : 0;
 
-    const hopBoost = doc._hopSource ? 1 : 0;
-    const entityPriorityBoost = doc._entityRank === 0 ? 22 : doc._entityRank === 1 ? 12 : 0;
+    const hopBoost =
+      doc._hopSource && !/\b(United States|France|Germany|United Kingdom|NASA|World War|Paris|London|New York)\b/i.test(doc.title)
+        ? 12
+        : 0;
+    const entityPriorityBoost = doc._entityRank === 0 ? 32 : doc._entityRank === 1 ? 26 : 0;
     const isWikiDoc = /wikipedia\.org/i.test(doc.id || "");
     const wikiBioBoost =
       isWikiDoc &&
@@ -257,7 +266,7 @@ export function rankDocuments(
         ? 18
         : 0;
     const wrapperPenalty =
-      (/\b(replicas of|list of|disambiguation|park - wikipedia|implicit bias|implicit stereotype|station - wikipedia|recreation area|transportation district|Bridge collision|city hall\/chambers|suicides at|national monument|presidents of|university press)\b/i.test(
+      (/\b(replicas of|list of|disambiguation|park - wikipedia|implicit bias|implicit stereotype|station - wikipedia|recreation area|transportation district|Bridge collision|city hall\/chambers|suicides at|national monument|presidents of|university press|\(band\)|the who\b|album\b|hotel\)?\s*-?\s*wikipedia)\b/i.test(
         doc.title,
       ) &&
         !/\b(replicas|list of|disambiguation|park|implicit|station|district|collision|suicides|monument|president|press)\b/i.test(

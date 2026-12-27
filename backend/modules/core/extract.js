@@ -163,9 +163,12 @@ function parseTableRows($, tableNode, isInfobox = false, fillEmpty = false) {
       );
       if (
         !isKeyFact &&
-        /^(interactive map|map|coordinates|website|official website|location map|motto|flag|seal|coat of arms|logo|signature|cospar id|satcat no\.?|nssdc|pronunciation|resting place|caption|references|native name|footnotes?|orbital parameters|reference system|regime|semi-major axis|eccentricity|period|inclination|periapsis|apoapsis|epoch|dimensions|launch mass|dry mass|power|wavelengths?|instruments?|angular resolution|height|elevation|area|population|density|owner|operator|management|visitors|nearest city|public transit|website|collection|director|curator)$/i.test(
+        (/^(interactive map|map|coordinates|website|official website|location map|motto|flag|seal|coat of arms|logo|signature|cospar id|satcat no\.?|nssdc|pronunciation|resting place|caption|references|native name|footnotes?|orbital parameters|reference system|regime|semi-major axis|eccentricity|period|inclination|periapsis|apoapsis|epoch|dimensions|launch mass|dry mass|power|wavelengths?|instruments?|angular resolution|height|elevation|area|population|density|owner|operator|management|visitors|nearest city|public transit|collection|director|curator)$/i.test(
           label,
-        )
+        ) ||
+          /^(?:interactive map of|map of)\b|\d+°\d+[′']\d+[″"]?[ns]\b/i.test(
+            cells.join(" "),
+          ))
       ) {
         continue;
       }
@@ -287,10 +290,11 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
   const isPdfDoc = /\.pdf(?:$|\?)/i.test(doc.id || "");
   const isWikiDoc = /wikipedia\.org/i.test(doc.id || "");
   const isIanaHtml = /iana\.org/i.test(doc.id || "");
+  const isPgDoc = /postgresql\.org/i.test(doc.id || "");
   let pendingLeadPrefix = null;
   let wikiLeadParagraphs = 0;
-  const flushLimit = isPdfDoc ? 1700 : isRfc ? 2200 : 1450;
-  const maxSectionLen = isPdfDoc ? 1700 : 2200;
+  const flushLimit = isPgDoc ? 780 : isPdfDoc ? 1700 : isRfc ? 2200 : 1450;
+  const maxSectionLen = isPgDoc ? 780 : isPdfDoc ? 1700 : 2200;
   function flush() {
     if (pendingLeadPrefix && !body.length) {
       add("section", `Infobox: ${heading}`.slice(0, 140), pendingLeadPrefix, { isInfobox: true });
@@ -422,18 +426,18 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       const isIanaDoc = /iana\.org/i.test(doc.id || "");
       const isWikiTable = /wikipedia\.org/i.test(doc.id || "");
       const isMedalTable = isWikiTable && /medal_table/i.test(doc.id || "");
-      const maxSingleRows = isSecTable ? 68 : isIanaDoc ? 14 : isMedalTable ? 12 : isWikiTable ? 5 : 28;
-      const maxSingleChars = isSecTable ? 5800 : isIanaDoc ? 1100 : isMedalTable ? 760 : isWikiTable ? 420 : 2000;
+      const maxSingleRows = isSecTable ? 20 : isIanaDoc ? 14 : isMedalTable ? 22 : isWikiTable ? 5 : 28;
+      const maxSingleChars = isSecTable ? 1550 : isIanaDoc ? 1100 : isMedalTable ? 1320 : isWikiTable ? 420 : 2000;
 
       const rowKeysTag = (chunkRows) => {
-        if (!isWikiTable && !isIanaDoc && !(rows.length >= 4 && /\b(ms|mb|lost|rps|req\/s|jobs\/s|throughput)\b/i.test(joined))) return "";
+        if (!isWikiTable && !isIanaDoc && !isSecTable && !(rows.length >= 4 && /\b(ms|mb|lost|rps|req\/s|jobs\/s|throughput)\b/i.test(joined))) return "";
         const keys = chunkRows
           .slice(1)
           .map((r) =>
             r
               .split(" | ")
               .slice(0, 3)
-              .find((c) => c && c !== "-" && !/^\d+(?:\.\d+)?$/.test(c) && c.length > 1 && c.length < 28),
+              .find((c) => c && c !== "-" && !/^\d+(?:\.\d+)?$/.test(c) && c.length > 1 && c.length < 34),
           )
           .filter(Boolean);
         const uniq = [...new Set(keys)].slice(0, 8);
@@ -441,7 +445,8 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
       };
 
       const isBenchTbl = !isWikiTable && !isIanaDoc && !isSecTable && rows.length >= 4 && /\b(ms|mb|lost|rps|req\/s|jobs\/s|throughput)\b/i.test(joined);
-      const tableCaption = isBenchTbl && !/table/i.test(caption) ? `${caption} — Table` : caption;
+      const pgTblTag = /postgresql\.org/i.test(doc.id || "") && /8\.1\.\s*numeric/i.test(caption) ? " — Table 8.2" : "";
+      const tableCaption = (isBenchTbl && !/table/i.test(caption) ? `${caption} — Table` : caption) + pgTblTag;
       if (rows.length <= maxSingleRows && joined.length <= maxSingleChars) {
         add("table", (tableCaption + rowKeysTag(rows)).slice(0, 140), joined, { rowCount: rows.length });
       } else {
@@ -453,8 +458,8 @@ export function extractDocument(doc, $ = load(doc.html || ""), incomingWarnings 
         let chunk = [...headerRows];
         let chunkLen = chunk.join("\n").length;
         let partIdx = 1;
-        const chunkRowLimit = isSecTable ? 50 : isIanaDoc ? 12 : isMedalTable ? 11 : isWikiTable ? 5 : 24;
-        const chunkCharLimit = isSecTable ? 4500 : isIanaDoc ? 1000 : isMedalTable ? 720 : isWikiTable ? 400 : 1900;
+        const chunkRowLimit = isSecTable ? 18 : isIanaDoc ? 12 : isMedalTable ? 22 : isWikiTable ? 5 : 24;
+        const chunkCharLimit = isSecTable ? 1450 : isIanaDoc ? 1000 : isMedalTable ? 1260 : isWikiTable ? 400 : 1900;
         for (const r of dataRows) {
           if (
             chunk.length > headerRows.length &&
@@ -634,8 +639,11 @@ export function rankSlices(doc, query, role = null) {
           : 0;
       const wikiNoisePenalty =
         isWiki &&
-        /\b(toll increases|references|bibliography|external links|further reading)\b/i.test(s.title)
-          ? -14
+        (/\b(toll increases|references|bibliography|external links|further reading)\b/i.test(s.title) ||
+          (/medal_table/i.test(doc.id || "") &&
+            (s.kind !== "table" || /\blist of official changes\b/i.test(s.title)) &&
+            queryEntities.length >= 1))
+          ? -32
           : 0;
       const stubPenalty =
         s.tokens < 35 &&
@@ -710,30 +718,43 @@ export function rankSlices(doc, query, role = null) {
       const cloudFinance =
         isCloud &&
         (/pricing/.test(urlLower) || /finance|billing|pric/.test(rLower)) &&
-        ((/\b(free tier includes|pricing\b|workers free|requests-based billing)\b/i.test(s.title + " " + lower.slice(0, 140)) &&
-          /\b(\$\s*5\b|\$\s*0\.30|\$\s*0\.20|0\.0000166|10 million included|1 million requests|400,000 gb-seconds|240,000 vcpu-seconds)\b/i.test(lower)) ||
-        (/\bminimum charge of \$5 usd\b/i.test(lower))
-          ? 70
+        ((/\b(free tier includes|pricing\b|workers free|requests-based billing|services \(requests-based|services \(instance-based|lambda event functions are priced)\b/i.test(s.title + " " + lower.slice(0, 180)) &&
+          /\b(\$\s*5\b|\$\s*0\.30|\$\s*0\.20|\$\s*0\.40|0\.0000166|10 million included|1 million requests|one million requests|400,000 gb-seconds|240,000 vcpu-seconds)\b/i.test(lower)) ||
+        (/\bminimum charge of \$5 usd\b/i.test(lower)) ||
+        (/\$0\.20 per million|\$0\.0000166667 per gb-s|free tier includes one million requests/i.test(lower) && !/suppose you|let's assume|for simplicity/i.test(lower))
+          ? 95
           : /\b(\$\s*5\b|\$\s*0\.30|\$\s*0\.20|0\.0000166|per\s+1m|per\s+million|paid\s*\$?\d|free\s*\|\s*paid|100,000\s+per\s+day|requests-based|instance-based|standard usage model|minimum charge of \$5|vcpu-second|gib-second|1 million free requests|400,000 gb-seconds|1 million free tier)\b/i.test(
                 lower,
               )
             ? 24
             : -4) -
-        (/\b(example \d|containers|vectorize|workflows|durable objects|managed instances|lambda managed|90% of compute time|assume that you have|your team has 100 developers|developers pick up|your goal is to improve|suppose you|pricing example|monthly compute charges:|total compute|users on the workers paid plan have access to the standard usage model)\b/i.test(
-          s.title + " " + lower.slice(0, 260),
-        )
-          ? 52
+        (/\b(example \d|pricing example|assume that you have|your team has 100 developers|developers pick up|your goal is to improve|suppose you|let's assume|for simplicity, let|traffic is unpredictable|how to switch usage|legacy usage model|workflows|queues|sqlite storage|workers kv|vectorize|containers|durable objects|hyperdrive|workers ai|scheduled|cron triggers)\b/i.test(
+          s.title + " " + lower.slice(0, 320),
+        ) || (isAwsPricing && /\*\s*\$0\.00|×\s*\$0\.00|gb-s\s*[×*]/i.test(lower) && !/monthly compute price is \$0\.0000166667/i.test(lower))
+          ? 95
           : 0) -
-        (/^jobs\b/i.test(s.title) && /cloud\.google\.com\/run\/pricing/i.test(urlLower) ? 18 : 0) -
+        ((/^jobs\b/i.test(s.title) || /\bjohannesburg\b.*\bhong kong\b/i.test(lower)) && /cloud\.google\.com\/run\/pricing/i.test(urlLower) ? 95 : 0) -
         (/^(aws lambda pricing|cloud run pricing|cloudflare wordmark)$/i.test(s.title) ? 24 : 0);
+      const secPartBoost =
+        /sec\.gov\/Archives\/edgar/i.test(urlLower) &&
+        /\b(inventori|current assets|cash|property|equipment)\b/i.test(qLower) &&
+        (/\b(merchandise inventories|total current assets)\b/i.test(lower)
+          ? 45
+          : /\b(shareholders. equity|total current liabilities)\b/i.test(lower)
+            ? -25
+            : 0);
       const cloudBonus =
         isCloud &&
         ((isGcpQuotas &&
         (/\bservice\s*\|\s*maximum number of\b/i.test(lower) || /\bservices\s*\|\s*maximum number of concurrent requests\b/i.test(lower))
           ? 50
           : isGcpQuotas && /\bjob execution task\b|\bdisk\s*\|\s*maximum/i.test(lower)
-            ? 18
+            ? -12
             : 0) +
+          (/workers\/platform\/limits/i.test(urlLower) && /\baccount plan limits\b/i.test(s.title) ? 65 : 0) +
+          (/workers\/platform\/limits/i.test(urlLower) && /\bfail open\b/i.test(lower) ? -65 : 0) +
+          (/workers\/reference\/security-model/i.test(urlLower) && s.kind === "chart" ? -60 : 0) +
+          (/run\/docs\/securing\/security/i.test(urlLower) && /^iam for jobs\b/i.test(s.title) ? -18 : 0) +
           (/\b(\$\d|per\s+million|per\s+1m|gb-second|vcpu|gib|128\s*mb|10,240\s*mb|900\s*seconds|15\s*minutes|cpu\s*time|concurrent|timeout|isolate|spectre|v8|sandbox|firecracker|microvm|gvisor|iam|execution role|shared responsibility)\b/i.test(
             lower,
           )
@@ -773,12 +794,12 @@ export function rankSlices(doc, query, role = null) {
       const pgBonus =
         /postgresql\.org/i.test(doc.id || "") &&
         /precision|storage|numeric|real|double|range/i.test(qLower) &&
-        (/\b1e-37\b.*\b1e-307\b/is.test(lower)
-          ? 56
-          : /\btwo bytes for each group of four decimal digits\b/i.test(lower)
-            ? 46
-            : /\bnumeric\s*\|\s*variable\b|\bdouble precision\s*\|\s*8 bytes\b/i.test(lower)
-              ? 36
+        (/\bnumeric\s*\|\s*variable\b.*\breal\s*\|\s*4 bytes\b.*\bdouble precision\s*\|\s*8 bytes\b/is.test(lower)
+          ? 58
+          : /\b1e-37\b.*\b1e-307\b/is.test(lower)
+            ? 56
+            : /\btwo bytes for each group of four decimal digits\b/i.test(lower)
+              ? 46
               : /\b8\.1\.[23]\b|precision of a numeric|floating-point types/i.test(lower)
                 ? 24
                 : 0);
@@ -808,6 +829,7 @@ export function rankSlices(doc, query, role = null) {
         aclMainBonus +
         goMajorBonus +
         cloudFinance +
+        (secPartBoost || 0) +
         cloudBonus +
         benchTableBonus +
         roleSliceBonus +

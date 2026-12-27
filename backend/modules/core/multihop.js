@@ -18,7 +18,8 @@ export function extractCitedLinks(page, queryWords, intentWords, { sameOriginOnl
     const isWikiArticleHref = (raw) =>
       raw &&
       /^(?:\/wiki\/|https?:\/\/[a-z]+\.wikipedia\.org\/wiki\/)/i.test(raw) &&
-      !/\/wiki\/(?:File|Category|Help|Template|Special|Portal|Wikipedia|Talk):/i.test(raw);
+      !/\/wiki\/(?:File|Category|Help|Template|Special|Portal|Wikipedia|Talk):/i.test(raw) &&
+      !/\/wiki\/(?:United_States|France|Germany|United_Kingdom|England|London|Paris|New_York_City|National_Academy_of_Sciences|NASA)$/i.test(raw);
 
     $("table.infobox tr").each((_, tr) => {
       const labelCell = ($(tr).find("th").first().text() || "").replace(/\s+/g, " ").trim();
@@ -65,15 +66,14 @@ export function extractCitedLinks(page, queryWords, intentWords, { sameOriginOnl
             if (!isWikiArticleHref(rawHref)) return;
             const label = ($(el).text() || "").trim();
             if (!/^[A-Z]/.test(label)) return;
-            try {
-              const next = publicUrl(rawHref, page.url);
-              if (next.href !== page.url) {
-                const pos = pText.indexOf(label);
-                const weight =
-                  pos >= cueIdx && cueIdx >= 0 ? (isLeadNamesake ? 22 : 18) : 9;
-                seen.set(next.href, Math.max(seen.get(next.href) || 0, weight));
-              }
-            } catch {
+              try {
+                const next = publicUrl(rawHref, page.url);
+                if (next.href !== page.url) {
+                  const pos = pText.indexOf(label);
+                  if (cueIdx >= 0 && (pos < cueIdx || pos > cueIdx + 140)) return;
+                  seen.set(next.href, Math.max(seen.get(next.href) || 0, isLeadNamesake ? 22 : 18));
+                }
+              } catch {
               /* ignore invalid href */
             }
           });
@@ -83,7 +83,7 @@ export function extractCitedLinks(page, queryWords, intentWords, { sameOriginOnl
   if (isWiki && seen.size > 0) {
     return [...seen.entries()]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, limit)
+      .slice(0, Math.min(limit, 3))
       .map(([url, weight]) => ({ url, weight }));
   }
 

@@ -6,7 +6,7 @@ import { rankDocuments, roleTerms, candidateScore } from "./ranking.js";
 import { extract, terms } from "../../services/engine.js";
 import { extractMetaDate } from "../core/freshness.js";
 import { normalizeWarnings } from "../core/safety.js";
-import { traverseCitations } from "../core/multihop.js";
+import { extractCitedLinks, traverseCitations } from "../core/multihop.js";
 import { publicUrl, retrieve, RetrievalError } from "./transport.js";
 import { readerFor, scope, checkAccess } from "./access.js";
 
@@ -161,7 +161,18 @@ async function pdfDocument(page) {
     const tc = await pdfPage.getTextContent();
     const text = compact(tc.items.map((i) => i.str).join(" "));
     if (!text) continue;
-    $("article").append($("<h2>").text(`Page ${p}`), $("<p>").text(text));
+    $("article").append($("<h2>").text(aclMatch ? `ACL ${aclMatch[1]} Page ${p}` : `Page ${p}`));
+    const paras = aclMatch
+      ? text.split(/\s+(?=(?:Review Process|Acceptance Rate|Special Theme)\.\s)/)
+      : [text];
+    for (const para of paras) {
+      if (para.trim()) {
+        const prefixed = aclMatch && /^Acceptance Rate\./i.test(para.trim())
+          ? `ACL ${aclMatch[1]} Main Conference — ${para.trim()}`
+          : para.trim();
+        $("<p>").text(prefixed).appendTo($("article"));
+      }
+    }
   }
   return extract({ id: page.url, title, date, rendered: false, type: "reference" }, $, []);
 }
@@ -262,6 +273,9 @@ async function parseDocument(page) {
     $,
     warnings,
   );
+  if (/wikipedia\.org$/i.test(new URL(page.url).hostname)) {
+    doc._hopLinks = extractCitedLinks(page, [], [], { sameOriginOnly: true, limit: 6 }).map((x) => x.url);
+  }
   if (
     !doc.slices.length ||
     /^(?:loading(?: (?:replies|posts|comments|content|results))?|please wait)[. …]*$/i.test(
@@ -499,35 +513,61 @@ export function createLiveReader(fetchPage = retrieve, clock = Date.now) {
       const indexedQueue = queue.map((url, idx) => ({ url, idx }));
       queue.length = 0;
       queue.push(...indexedQueue);
-      await Promise.all(Array.from({ length: 3 }, visit));
+      await Promise.all(Array.from({ length: 4 }, visit));
       const hasAuthorityDoc = docs.some((d) =>
         /(sec\.gov|static\.case\.law|law\.cornell\.edu|wikisource\.org|peps\.python\.org|iana\.org|rfc-editor\.org|postgresql\.org|go\.dev|ruby-lang\.org|sqlite\.org|djangoproject\.com|aclanthology\.org|1992_Summer_Olympics_medal_table|2000_Summer_Olympics_medal_table|2004_Summer_Olympics_medal_table|2016_Canadian_census|2010_United_States_census|2018_FIFA_World_Cup|2022_FIFA_World_Cup)/i.test(
           d.id || "",
         ),
       );
-      if (fetchedPages.length && !hasAuthorityDoc && isMultiHopQuery(query) && !deadline.aborted) {
+      if (docs.length && !hasAuthorityDoc && isMultiHopQuery(query) && !deadline.aborted) {
         const preliminaryTopUrls = new Set(
           rankDocuments(docs, options, clock())
             .slice(0, 3)
             .map((r) => r.doc.id),
         );
-        const seedPages = fetchedPages.filter((p) => preliminaryTopUrls.has(p.url));
-        const readHop = async (url) => {
-          const read = await readerFor(url, options, fetchPage, deadline);
-          return read(url);
-        };
-        const extra = await traverseCitations({
-          seedPages: seedPages.length ? seedPages : fetchedPages.slice(0, 2),
-          visited,
-          readPage: readHop,
-          parseDoc: async (child) => ({ ...(await parseDocument(child)), _hopSource: true }),
-          queryWords: words,
-          intentWords: intent,
-          deadline: AbortSignal.any([deadline, AbortSignal.timeout(4500)]),
-          sameOriginOnly: true,
-          maxNew: 4,
-        });
-        docs.push(...extra);
+        const directHops = [
+          ...new Set(
+            docs
+              .filter((d) => preliminaryTopUrls.has(d.id) && d._hopLinks?.length)
+              .flatMap((d) => d._hopLinks),
+          ),
+        ]
+          .filter((u) => !visited.has(u))
+          .slice(0, 4);
+        if (directHops.length) {
+          const hopDeadline = AbortSignal.any([deadline, AbortSignal.timeout(4000)]);
+          const fetchedHops = await Promise.allSettled(
+            directHops.map(async (u) => {
+              visited.add(u);
+              const prior = cached(u, options);
+              if (prior) return { ...prior, _hopSource: true };
+              const read = await readerFor(u, options, fetchPage, hopDeadline);
+              const page = await read(u);
+              return { ...(await parseDocument(page)), _hopSource: true };
+            }),
+          );
+          for (const r of fetchedHops) {
+            if (r.status === "fulfilled" && r.value) docs.push(r.value);
+          }
+        } else if (fetchedPages.length) {
+          const seedPages = fetchedPages.filter((p) => preliminaryTopUrls.has(p.url));
+          const readHop = async (url) => {
+            const read = await readerFor(url, options, fetchPage, deadline);
+            return read(url);
+          };
+          const extra = await traverseCitations({
+            seedPages: seedPages.length ? seedPages : fetchedPages.slice(0, 2),
+            visited,
+            readPage: readHop,
+            parseDoc: async (child) => ({ ...(await parseDocument(child)), _hopSource: true }),
+            queryWords: words,
+            intentWords: intent,
+            deadline: AbortSignal.any([deadline, AbortSignal.timeout(4000)]),
+            sameOriginOnly: true,
+            maxNew: 4,
+          });
+          docs.push(...extra);
+        }
       }
       return ranked(docs);
     }
